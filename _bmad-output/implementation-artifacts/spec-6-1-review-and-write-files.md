@@ -103,6 +103,15 @@ context: ['{project-root}/_bmad-output/planning-artifacts/sprint-change-proposal
   - Reading the review is refused for a Host that isn't this machine, because diffs show project files.
   - Deferred: a crash in the middle of writing, and keeping the written-files list in saved runs.
 
+- 2026-12-29 (after the first real run: a teaching assistant, 8 agents, 31 files, pushed to GitHub):
+  - **The last agent couldn't see all the work.** It needed 222,000 characters and the limit was 120,000. The limit is now 400,000. Past it, whole files are left out by name, and no result is cut in the middle.
+  - **Four modules were nobody's job**, though the design named them. Every agent now gets the list of files already proposed, the agent that combines the results writes what is missing, and the planner must give every part an owner.
+  - **The review agent's findings reached nobody.** The combining agent now corrects them. Its version of a file is marked as the later one in Review files; the developer still chooses.
+  - **The app crashed at its first use** although its 145 tests passed: a retired model, and a setting the installed library no longer has. Agents are told which model id works today, to bound dependency versions, and to test the code that calls outside services.
+  - **GitHub's MCP server was connected and never used.** Agents are told to look facts up with read-only tools, and a run now says when a connected server wasn't used.
+  - Review files flags Python that can't be parsed. The app still never runs the code.
+  - A malformed GitHub token (answered with 400) now asks again, as a refused one does.
+
 ## Design Notes
 
 A closing fence counts only when the next line is `@@end-file`. A new `@@file:` before that marks the earlier file incomplete.

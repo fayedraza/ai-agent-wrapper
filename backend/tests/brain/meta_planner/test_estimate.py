@@ -4,9 +4,11 @@ token, time and cost estimate (I/O matrix of spec-estimate-accuracy)."""
 import json
 import statistics
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
+from brain.meta_planner import estimate
 from brain.meta_planner.estimate import (
     CHARS_PER_TOKEN,
     FLAT_NODE_TOKENS,
@@ -93,10 +95,16 @@ def _finished(run: dict) -> list[dict]:
     return [a for a in run["agents"] if a["status"] == "completed" and not a["kept_from"] and a["started_at"]]
 
 
+def _as_recorded(plan: DagBlueprint, model: str) -> dict[str, AgentSpec]:
+    """The estimate under the prompt limit those runs had."""
+    with mock.patch.object(estimate, "MAX_EMBEDDED_CHARS", 120_000):
+        return _by_id(estimate_plan(plan, NOWHERE, model))
+
+
 def _compared() -> list[tuple[dict, AgentSpec]]:
     pairs = []
     for run, plan in _recorded_runs():
-        estimated = _by_id(estimate_plan(plan, NOWHERE, run["model"]))
+        estimated = _as_recorded(plan, run["model"])
         pairs += [(a, estimated[a["agent_id"]]) for a in _finished(run)]
     return pairs
 
@@ -140,7 +148,7 @@ def test_every_completed_recorded_run_is_estimated_within_2x() -> None:
     completed = [(run, plan) for run, plan in _recorded_runs() if run["status"] == "completed"]
     assert completed
     for run, plan in completed:
-        estimated = _by_id(estimate_plan(plan, NOWHERE, run["model"]))
+        estimated = _as_recorded(plan, run["model"])
         fresh = [a for a in run["agents"] if not a["kept_from"]]
         actual = sum(a["input_tokens"] + a["output_tokens"] for a in fresh)
         total = sum(estimated[a["agent_id"]].estimated_tokens for a in fresh)
@@ -298,9 +306,9 @@ def test_many_dependencies_are_capped_at_the_engine_limit() -> None:
 
 def test_files_and_dependencies_share_the_cap(tmp_path: Path, make_node) -> None:
     (tmp_path / "app.py").write_text("x" * MAX_FILE_CHARS, encoding="utf-8")
-    deps = [_agent(f"d{i}", task_type="build") for i in range(2)]  # 168k chars, already over
+    deps = [_agent(f"d{i}", task_type="build") for i in range(5)]  # 420k chars, already over
     node = make_node("f", required=True, source="codebase_file", source_ref="app.py")
-    c = _agent("c", depends_on=["d0", "d1"])
+    c = _agent("c", depends_on=[d.node_id for d in deps])
 
     plain = _by_id(estimate_plan(_plan(_agent("main"), *deps, c), tmp_path, MODEL))["c"]
     with_file = _by_id(

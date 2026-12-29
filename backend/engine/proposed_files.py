@@ -81,16 +81,35 @@ def has_files(text: str) -> bool:
 
 
 def _read_all(text: str) -> list[ProposedFile]:
+    return [file for file, _, _ in _spans(text.split("\n"))]
+
+
+def without_files(text: str) -> str:
+    """A reply with each proposed file replaced by a line naming it."""
     lines = text.split("\n")
+    kept: list[str] = []
+    done = 0
+    for file, start, end in _spans(lines):
+        state = "complete" if file.complete else "incomplete"
+        count = file.content.count("\n")
+        kept += lines[done:start]
+        kept.append(f"[file {file.path}: {state}, {count} lines, left out here for space; the developer has it]")
+        done = end
+    return "\n".join(kept + lines[done:])
+
+
+def _spans(lines: list[str]) -> list[tuple[ProposedFile, int, int]]:
+    """Each file with the lines it takes up, from its start line on."""
     fences = _Fences()
-    found: list[ProposedFile] = []
+    found: list[tuple[ProposedFile, int, int]] = []
     i = 0
     while i < len(lines):
         start = FILE_START.match(lines[i])
         # Inside an ordinary code block it is only an example.
         if start is not None and not fences.in_code:
-            file, i = _read_file(_clean_path(start.group(1)), lines, i + 1)
-            found.append(file)
+            file, end = _read_file(_clean_path(start.group(1)), lines, i + 1)
+            found.append((file, i, end))
+            i = end
             continue
         fences.inside_after(lines[i])
         i += 1

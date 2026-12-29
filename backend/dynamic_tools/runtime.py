@@ -155,7 +155,7 @@ _AUTH_WORDS = ("unauthori", "forbidden", "authenticat", "api key", "api_key", "a
 
 def _auth_failure(exc: BaseException) -> bool:
     """Whether a failed start looks like rejected credentials: HTTP 401 or
-    403, or an MCP error that says so."""
+    403, a 400 that says the token is invalid, or an MCP error that says so."""
     import httpx
     from mcp import McpError
 
@@ -164,8 +164,12 @@ def _auth_failure(exc: BaseException) -> bool:
     for leaf in _leaves(exc):
         if isinstance(leaf, oauth.SignInNeeded):
             return True
-        if isinstance(leaf, httpx.HTTPStatusError) and leaf.response.status_code in (401, 403):
-            return True
+        if isinstance(leaf, httpx.HTTPStatusError):
+            if leaf.response.status_code in (401, 403):
+                return True
+            # GitHub answers 400 to a token that isn't formed like one.
+            if leaf.response.status_code == 400 and "invalid_token" in leaf.response.headers.get("www-authenticate", ""):
+                return True
         if isinstance(leaf, McpError) and any(word in str(leaf).lower() for word in _AUTH_WORDS):
             return True
     return False
@@ -285,6 +289,14 @@ class ToolActivity:
         if text not in self.problems:
             self.problems.append(text)
             self._changed()
+
+    def note_unused(self) -> None:
+        """The agent finished: say which servers it had but never used, so a
+        result that only looks as if it was checked there doesn't mislead."""
+        used = {call.get("server") for call in self.calls}
+        for name, _scope in sorted({route.key for route in self.routes.values()}):
+            if _short_name(name) not in used and name not in used:
+                self.add_problem(f"{name} was connected, but the agent didn't use it: its result isn't based on that service")
 
     def new_call(self) -> None:
         """A Claude call starts: no server is unavailable to it yet."""

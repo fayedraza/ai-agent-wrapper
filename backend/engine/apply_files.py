@@ -9,6 +9,7 @@ a failed write puts back every file already written.
 
 from __future__ import annotations
 
+import ast
 import difflib
 import hashlib
 import logging
@@ -17,6 +18,7 @@ import stat
 import threading
 import unicodedata
 import uuid
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -197,6 +199,36 @@ def _diff(path: str, before: str, after: str) -> str | None:
     return "\n".join(difflib.unified_diff(old, new, f"a/{path}", f"b/{path}", lineterm=""))
 
 
+def _syntax_problem(path: str, content: str) -> str | None:
+    """Read, never run: a Python file that can't even be parsed."""
+    if not path.endswith(".py"):
+        return None
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            ast.parse(content)
+    except (SyntaxError, ValueError, RecursionError, MemoryError) as exc:
+        line = getattr(exc, "lineno", None)
+        return f"It isn't valid Python{f' (line {line})' if line else ''}, so it won't run."
+    return None
+
+
+def _built_on(run: RunView) -> dict[str, set[str]]:
+    """For each agent, every agent whose work came before its own."""
+    direct = {agent.agent_id: set(agent.depends_on) for agent in run.agents}
+    before: dict[str, set[str]] = {}
+    for agent_id in direct:
+        seen: set[str] = set()
+        todo = list(direct[agent_id])
+        while todo:
+            other = todo.pop()
+            if other not in seen:
+                seen.add(other)
+                todo += direct.get(other, ())
+        before[agent_id] = seen
+    return before
+
+
 def _item(agent: RunAgentView, file: ProposedFile, root: Path, *, crowded: bool, compare: bool) -> _Item:
     notes: list[str] = []
     refused = path_problem(file.path)
@@ -251,6 +283,9 @@ def _item(agent: RunAgentView, file: ProposedFile, root: Path, *, crowded: bool,
         kinds = sorted({finding.kind for finding in scanner.findings})
         if kinds:
             notes.append(f"It may contain a secret: {', '.join(kinds)}.")
+        broken = _syntax_problem(file.path, file.content)
+        if broken:
+            notes.append(broken)
         if is_secret_path(file.path):
             notes.append("Files with this name often hold secrets.")
         if _runs_by_itself(file.path):
@@ -279,6 +314,7 @@ def _items(run: RunView, root: Path, *, compare: bool = True) -> list[_Item]:
     items = [
         _item(agent, file, root, crowded=agent.agent_id in crowded, compare=compare) for agent, file in _proposals(run)
     ]
+    before = _built_on(run)
     by_path: dict[str, list[ProposedFileView]] = {}
     for item in items:
         by_path.setdefault(_key(item.view.path), []).append(item.view)
@@ -287,6 +323,9 @@ def _items(run: RunView, root: Path, *, compare: bool = True) -> list[_Item]:
             view.also_from = [OtherVersion(agent_id=o.agent_id, path=o.path) for o in views if o is not view]
             if view.also_from:
                 view.ticked = False
+                earlier = sorted({o.agent_id for o in view.also_from} & before.get(view.agent_id, set()))
+                if earlier and view.can_apply:
+                    view.notes.append(f"This is the later version: {view.agent_id} saw the one from {', '.join(earlier)}.")
     # A path that is a file here and a folder there can't start ticked either.
     for view in (item.view for item in items):
         for parent in (p for p in _parents(view.path) if p in by_path):

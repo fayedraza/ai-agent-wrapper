@@ -114,6 +114,18 @@ Rules:
   results it needs to do its work without guessing, and list every one.
 - A "test" or "review" agent must depend on every agent whose work it tests
   or reviews, and a "document" agent on every agent whose work it describes.
+- When the main orchestrator combines results, it runs last and finishes the
+  work: it must depend on every other agent, the "review" and "test" agents
+  included, so that what they find gets corrected.
+- When the task makes or extends an app, every part it needs to run must be
+  the responsibility of a "build" agent: the entry point (command line,
+  server or page), configuration, storage, the code that calls each outside
+  service or AI model, packaging, and a .gitignore. Name those parts in the
+  responsibilities, and don't leave any to be found missing at the end. When
+  a "plan" agent designs the structure, every "build" agent depends on it.
+- A "test" agent's tests must also cover the entry point and the code that
+  calls outside services, using the real client library against a stand-in
+  for the network.
 - Don't add a dependency an agent has no use for: it makes the run slower
   and costs more. Dependencies must never form a loop.
 - If the project root snapshot shows no source files yet (a new/empty
@@ -139,7 +151,10 @@ work.
     servers" in the user message. Only use a server listed there as
     available, and set `source_ref` to its exact name. Never invent a
     server: any other mcp node is removed. If none are listed as
-    available, propose no mcp nodes. When the user message also lists
+    available, propose no mcp nodes. An agent can use a server's tools
+    only during this run, so give it to the agent that will look
+    something up or change something there now, and say in that agent's
+    responsibility what it looks up or changes. When the user message also lists
     "Servers found online (not installed)", each was chosen for one
     capability the task needs: use it the same way, by its exact name,
     in the agent that needs that capability, and set the node's `reason`
