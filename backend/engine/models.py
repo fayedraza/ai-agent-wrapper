@@ -159,6 +159,114 @@ class ApplyFilesRequest(BaseModel):
     files: list[FileChoice] = Field(min_length=1, max_length=1000)
 
 
+PushStep = Literal["create", "connect", "branch", "commit", "push", "pull_request"]
+
+
+class PushRecord(BaseModel):
+    """A push of a run's files (Story 6.2), kept with the run: what was
+    asked, and the steps that finished, so a retry never repeats one."""
+
+    steps: list[PushStep] = []
+    remote: str | None = None
+    # The repo's page, when it is on GitHub.
+    repo_url: str | None = None
+    # A repo this push created and hasn't connected yet.
+    clone_url: str | None = None
+    branch: str | None = None
+    # The branch the new one was made from.
+    base: str | None = None
+    message: str = ""
+    files: list[str] = []
+    commit: str | None = None
+    wants_pull_request: bool = False
+    pull_request_url: str | None = None
+    # Why it stopped; None while it runs and once it is done.
+    error: str | None = None
+    done: bool = False
+    at: str
+
+
+class PushFile(BaseModel):
+    path: str
+    # Written from the run, or part of its saved report.
+    kind: Literal["written", "report"]
+    can_push: bool
+    ticked: bool
+    notes: list[str] = []
+    # Kinds of likely secret in it: needs "Push anyway".
+    secrets: list[str] = []
+    # Compared again before the commit.
+    hash: str
+
+
+class PushRemote(BaseModel):
+    name: str
+    # Without any credentials.
+    url: str
+    # owner/name, when it is on GitHub.
+    github: str | None = None
+    # None when it can't be told (not on GitHub, or `gh` can't see it).
+    private: bool | None = None
+
+
+class GitHubAccount(BaseModel):
+    # The active account, or None when `gh` can't be used.
+    login: str | None = None
+    other_accounts: int = 0
+    # What to do about it, in plain words.
+    problem: str | None = None
+
+
+class PushPreview(BaseModel):
+    """Where a run's files would go. Changes nothing."""
+
+    project_root: str
+    # Why nothing can be pushed now; the rest may then be empty.
+    problem: str | None = None
+    not_a_repo: bool = False
+    # Another request is pushing this run right now.
+    running: bool = False
+    # None in a detached HEAD.
+    branch: str | None = None
+    has_commits: bool = False
+    account: GitHubAccount = GitHubAccount()
+    remotes: list[PushRemote] = []
+    files: list[PushFile] = []
+    # The branch a push that failed before its commit made: used again.
+    made_branch: str | None = None
+    suggested_repo: str = ""
+    suggested_branch: str = ""
+    suggested_message: str = ""
+    # The last push of this run, finished or not.
+    last: PushRecord | None = None
+
+
+class PushFileChoice(BaseModel):
+    path: str
+    hash: str
+    push_anyway: bool = False
+
+
+class PushRequest(BaseModel):
+    """A confirmed push; or with `resume`, the rest of one whose commit was
+    made, and everything else is ignored."""
+
+    resume: bool = False
+    # Only make a git repo of the project (Story 1.5b's `git init`).
+    init: bool = False
+    # Exactly one of the two: a new GitHub repo's name, or a remote's.
+    new_repo: str | None = None
+    private: bool = True
+    remote: str | None = None
+    # The account shown when it was confirmed.
+    account: str | None = None
+    # A new branch; None for a repo without commits.
+    branch: str | None = None
+    message: str = ""
+    files: list[PushFileChoice] = Field(default=[], max_length=2000)
+    pull_request: bool = False
+
+
 class RunSummary(BaseModel):
     """One line of the Runs list."""
 
@@ -371,6 +479,8 @@ class RunView(BaseModel):
     can_resume: bool = False
     # Why an unfinished run can't be resumed, when there is something to say.
     resume_note: str | None = None
+    # Files were written from it into the project (Story 6.1).
+    files_written: bool = False
     # The backend's clock when this view was read (ISO 8601 UTC, Story
     # 4.1c), so the page can time running calls by the backend's clock.
     # Not part of what changed: compare views with `same_as`.

@@ -35,6 +35,10 @@ export interface ApiFetchOptions {
  */
 export const PROJECT_LOST_EVENT = "claude-wrapper:project-lost";
 
+/** Fired on `window` when the project's repo or branch may have changed
+ * (Story 6.2), so the header shows the current one. */
+export const PROJECT_CHANGED_EVENT = "claude-wrapper:project-changed";
+
 const PROJECT_LOST_CODES = new Set(["project.not_chosen", "project.invalid_folder"]);
 
 function announceProjectLost(url: string, status: number, text: string): void {

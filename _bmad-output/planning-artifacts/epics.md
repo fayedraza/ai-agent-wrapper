@@ -49,6 +49,8 @@ FR-29: Public server discovery — with the user's opt-in, planning searches the
 FR-30: Project selection — the user chooses the project the app works on.
 FR-31: Reopen and resume a run — past runs are listed and can be reopened after a refresh or restart; an unfinished run can continue from its finished agents.
 FR-32: Saved run folders — a run can be saved as readable, findable files in the project, then shared through Git and opened or continued by someone else.
+FR-33: Apply proposed files — after a run, the user reviews the files its agents propose and the app writes the approved ones into the project.
+FR-34: Push to GitHub — on explicit confirmation, the app commits the applied files and pushes them to a new or existing repo with the user's own git setup.
 
 (FR-27 to FR-30, reserved by the unapproved 2026-12-15 draft, were defined by the Sprint Change Proposal of 2026-12-20.)
 
@@ -179,6 +181,11 @@ After a run completes: expected-vs-actual metrics, the full flight path replay, 
 **FRs covered:** FR-19, FR-20, FR-21, FR-22
 **NFRs owned:** none directly.
 **Note:** FR-19/20/21 only need a *completed* run to exist (Epic 3's core loop) — they don't require Epic 3's cancellation path specifically. Only FR-22 (cancelled-token accounting) needs a *cancelled* run to have real data, i.e. needs Epic 3's Stop & Undo (FR-16) to have actually been exercised. FR-19/20/21 could theoretically be story-written and tested in parallel with the tail end of Epic 3; FR-22 cannot.
+
+### Epic 6: Apply & Push a Run
+After a run, review the files the agents propose, write the approved ones into the project, and push them to GitHub on confirmation. Agents stay read-only. Added 2026-12-28 and built before Epic 5, whose Story 5.3 depends on it.
+**FRs covered:** FR-33, FR-34
+**NFRs owned:** none directly (NFR-6 security boundary, jointly).
 
 ## Epic 1: Project Configuration, Settings & Permissions
 
@@ -480,7 +487,7 @@ claude-wrapper-output/
 **Given** agent results can quote project files
 **When** I save
 **Then** I first see what will be written, and anything that looks like a secret is flagged
-**And** the app only writes the files; committing and pushing them is left to me
+**And** saving only writes the files; it never commits or pushes. Pushing is Story 6.2
 
 **Given** a project containing saved runs, for example pulled from a teammate
 **When** I open the list of runs
@@ -641,6 +648,7 @@ So that I know exactly what changed in my codebase.
 **When** I open the Post-Run Audit's changelog
 **Then** I see every file created, modified, or deleted during the run, each attributed to its contributing agent(s)
 **And** this reflects the actual on-disk state after the run, not a predicted or planned state
+**And** the files are those written through Story 6.1, compared with what is on disk now
 
 ### Story 5.4: View cancelled tokens as a separate line item
 
@@ -656,3 +664,41 @@ So that my cost picture isn't distorted by aborted attempts.
 **And** if no agent was cancelled during the run, this line item shows zero rather than being silently omitted from the UI
 
 **Epic 5 Summary:** 4 stories, all 4 FRs (FR-19, FR-20, FR-21, FR-22) covered, no forward dependencies — all four are independent facets of the same Post-Run Audit screen.
+
+## Epic 6: Apply & Push a Run
+
+After a run, review the files the agents propose, write the approved ones into the project, and push them to GitHub on confirmation.
+**FRs covered:** FR-33, FR-34
+
+### Story 6.1: Review proposed files and write the ones I approve
+
+As a developer, I want to review the files a run proposes and write the ones I approve into my project, so that a run produces an app and not just reports.
+
+**Acceptance Criteria:**
+
+**Given** an agent proposes a file, **then** it gives the complete file between an exact start line naming its path and an exact end line, so nothing is guessed from Markdown.
+**When** the run ends and I open "Review files", **then** I see every proposed file with its agent and whether it is new or changes an existing file, with a diff for changes.
+**And** nothing is written until I confirm, and only the files I ticked are written.
+**Given** two agents propose the same path, **then** I choose one; neither is ticked for me.
+**Given** a file changed on disk since the run read it, or since I opened the review, **then** I am warned and it is not overwritten without a new confirm.
+**And** paths outside the project, through symbolic links, or inside `.git/`, `.claude/` or `claude-wrapper-output/` are refused. Files that look like they hold a secret are flagged and start unticked.
+**And** an incomplete file (the reply was cut off) cannot be ticked.
+**And** if any write fails, files already written by that apply are put back.
+**Given** a run from before this story, **then** files found by heading and code block are offered as "guessed from the report", unticked.
+
+### Story 6.2: Push to a GitHub repo when I confirm
+
+As a developer, I want to push the applied files to a GitHub repo of my choice, so that the app is on GitHub without leaving Claude Wrapper.
+
+**Acceptance Criteria:**
+
+**Given** I applied files, **when** I open "Push to GitHub", **then** I choose a new repo (private unless I change it) or the project's existing remote, and see the account, repo, branch, commit message and exact file list before confirming.
+**And** it uses my own git and `gh` sign-in. The app never asks for, stores, logs or shows a GitHub credential. Without `gh`, creating a repo is unavailable and the panel says how to set it up.
+**And** only the files listed are committed. Other changes, staged or not, are left as they were. The saved run reports can be added, but start unticked.
+**And** in a repo that already has commits, it pushes a new branch and can open a pull request. It pushes straight to the default branch only for a new, empty repo.
+**And** it never force-pushes, and never pushes without my confirm.
+**And** files are scanned for secrets again right before the commit; a finding blocks the push until I decide.
+**And** if a step fails, I see which steps finished (repo created, committed, pushed) and can retry from there.
+**And** the endpoints in both stories accept only JSON from the app's own page, so another website can't trigger them. (PR #34 adds this protection for the existing endpoints; the two are combined when #34 is updated.)
+
+**Epic 6 Summary:** 2 stories, both FRs (FR-33, FR-34) covered. 6.2 builds on 6.1; Story 5.3 lists what 6.1 wrote.

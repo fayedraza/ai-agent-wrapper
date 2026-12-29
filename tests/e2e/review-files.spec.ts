@@ -145,6 +145,7 @@ test.describe('Review files', () => {
       await panel.getByRole('button', { name: 'Write 2 files…' }).click();
       await panel.getByRole('button', { name: 'Yes, write 2 files' }).click();
       await expect(panel.getByRole('alert')).toHaveText(message);
+      await expect(panel.getByRole('alert')).toBeFocused();
       await expect(panel.getByText('Changes an existing file', { exact: false })).toBeVisible();
       for (const [name, on] of [['a.py', false], ['b.py', true], ['c.py', false]] as const) {
         await expect(panel.getByRole('checkbox', { name: `Write ${name} from main` })).toBeChecked({ checked: on });

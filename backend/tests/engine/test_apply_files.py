@@ -70,7 +70,9 @@ def test_new_files_start_ticked_and_only_the_chosen_are_written(fake_redis, proj
     ]
     assert _tree(project_root) == before and review.applied == []
 
+    assert not Mirror(fake_redis).read_run(R).files_written
     after = _apply(fake_redis, project_root, review.files[0])
+    assert Mirror(fake_redis).read_run(R).files_written
 
     assert (project_root / "src/app/main.py").read_text() == "x = 1\n"
     assert _tree(project_root) == sorted([*before, "src", "src/app", "src/app/main.py"])

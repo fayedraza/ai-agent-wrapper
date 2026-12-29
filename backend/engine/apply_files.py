@@ -93,7 +93,7 @@ def path_problem(path: str) -> str | None:
     return None
 
 
-def _look(root: Path, path: str) -> tuple[bytes | None, str | None]:
+def look(root: Path, path: str) -> tuple[bytes | None, str | None]:
     """The file at `path` now (None if there is none), and why it can't be
     written there, if it can't. Never follows a link."""
     current = root
@@ -122,7 +122,7 @@ def _look(root: Path, path: str) -> tuple[bytes | None, str | None]:
     return data, None
 
 
-def _hash(data: bytes) -> str:
+def content_hash(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
@@ -200,7 +200,7 @@ def _diff(path: str, before: str, after: str) -> str | None:
 def _item(agent: RunAgentView, file: ProposedFile, root: Path, *, crowded: bool, compare: bool) -> _Item:
     notes: list[str] = []
     refused = path_problem(file.path)
-    disk, blocked = (None, None) if refused else _look(root, file.path)
+    disk, blocked = (None, None) if refused else look(root, file.path)
     refused = refused or blocked
     before = _text(disk) if disk is not None else None
     if refused is None and disk is not None and before is None:
@@ -236,7 +236,7 @@ def _item(agent: RunAgentView, file: ProposedFile, root: Path, *, crowded: bool,
             read = agent.file_fingerprints or {}
             if file.path not in read:
                 notes.append("The agent didn't read the file that's there, so its version may lose content.")
-            elif read[file.path] != _hash(disk or b""):
+            elif read[file.path] != content_hash(disk or b""):
                 notes.append("The file changed since the agent read it.")
             if len(before) > MAX_FILE_CHARS:
                 notes.append("The agent saw only the start of the file that's there, so its version may lose content.")
@@ -266,8 +266,8 @@ def _item(agent: RunAgentView, file: ProposedFile, root: Path, *, crowded: bool,
             notes=notes,
             content=file.content,
             diff=diff,
-            content_hash=_hash(file.content.encode("utf-8", errors="surrogatepass")),
-            disk_hash=None if disk is None else _hash(disk),
+            content_hash=content_hash(file.content.encode("utf-8", errors="surrogatepass")),
+            disk_hash=None if disk is None else content_hash(disk),
         ),
         data,
     )
@@ -313,9 +313,9 @@ def _ended_run(client: redis.Redis, run_id: str) -> RunView:
 
 
 def _applied_view(root: Path, file: AppliedFile) -> AppliedFileView:
-    data, problem = _look(root, file.path) if path_problem(file.path) is None else (None, "refused")
+    data, problem = look(root, file.path) if path_problem(file.path) is None else (None, "refused")
     if data is not None:
-        now = "unchanged" if _hash(data) == file.after else "changed"
+        now = "unchanged" if content_hash(data) == file.after else "changed"
     else:
         now = "missing" if problem is None else "changed"
     return AppliedFileView(**file.model_dump(), now=now)
@@ -402,8 +402,8 @@ class _Writer:
 
     def _check(self, item: _Item) -> tuple[bytes, int] | None:
         """What is there now, if it is still what was reviewed."""
-        disk, problem = _look(self.root, item.view.path)
-        if problem is not None or (None if disk is None else _hash(disk)) != item.view.disk_hash:
+        disk, problem = look(self.root, item.view.path)
+        if problem is not None or (None if disk is None else content_hash(disk)) != item.view.disk_hash:
             raise FilesChangedError(CHANGED_MESSAGE)
         if disk is None:
             return None
@@ -424,15 +424,15 @@ class _Writer:
             there = self._check(item)
             kept = self._keep(target, *there) if there else None
             os.replace(temporary, target)
-            self.written.append((item.view.path, _hash(item.data), kept))
+            self.written.append((item.view.path, content_hash(item.data), kept))
 
     def put_back(self) -> list[str]:
         """Undo every write; returns the paths that couldn't be put back."""
         failed: list[str] = []
         for path, written, kept in reversed(self.written):
             target = self.root / path
-            disk, problem = _look(self.root, path)
-            if problem is not None or disk is None or _hash(disk) != written:
+            disk, problem = look(self.root, path)
+            if problem is not None or disk is None or content_hash(disk) != written:
                 # Someone changed it meanwhile: theirs stays.
                 failed.append(path)
                 continue
@@ -504,7 +504,7 @@ def apply_files(
                 agent_id=view.agent_id,
                 # Written twice: what was there before the run's first write.
                 before=earlier.before if earlier and earlier.after == view.disk_hash else view.disk_hash,
-                after=_hash(item.data),
+                after=content_hash(item.data),
                 at=at,
             )
         writer = _Writer(root)

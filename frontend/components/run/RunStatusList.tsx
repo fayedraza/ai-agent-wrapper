@@ -22,6 +22,7 @@ import AgentGraphPanel from "./AgentGraphPanel";
 import { KeepOfferLine, useKeepOffers } from "./KeepOffers";
 import FilesPanel from "./FilesPanel";
 import KeepServerDialog from "./KeepServerDialog";
+import PushPanel from "./PushPanel";
 import ResumePanel from "./ResumePanel";
 import SavePanel from "./SavePanel";
 import TaskTypeLabel from "./TaskTypeLabel";
@@ -492,6 +493,8 @@ export default function RunStatusList({
   // only when no other panel is open. Otherwise the row shows its ring and
   // Decide or "? Question".
   const [knownPaused, setKnownPaused] = useState<string>("");
+  // Times files were written from this page: a push then starts afresh.
+  const [wrote, setWrote] = useState(0);
   // Said out loud when an agent needs you but its drawer can't open.
   const [announcement, setAnnouncement] = useState("");
   // Guidance and answers typed per agent, kept across closing and reopening.
@@ -730,7 +733,8 @@ export default function RunStatusList({
       {run && TERMINAL_STATUSES.has(run.status) && (
         <div className="mt-space-3 flex flex-wrap items-center gap-space-2">
           {run.can_resume && <ResumePanel runId={runId} onPlan={onResumePlan} onStale={reload} />}
-          {mayProposeFiles(run) && <FilesPanel runId={runId} />}
+          {mayProposeFiles(run) && <FilesPanel runId={runId} onWritten={() => setWrote((n) => n + 1)} />}
+          {(run.files_written || wrote > 0) && <PushPanel key={`${runId}:${wrote}`} runId={runId} />}
           <SavePanel runId={runId} />
         </div>
       )}

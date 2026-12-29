@@ -24,7 +24,7 @@ After a completed run ("build a teaching assistant"), the developer expected the
 | Epic 3 | Story 3.11's last rule changes: saving still never pushes; pushing is its own confirmed action (6.2). |
 | Epic 5 | Story 5.3 lists the files applied through 6.1. |
 | PRD | Add FR-33 (apply proposed files) and FR-34 (push to GitHub). Reword FR-32 and the vision's "Git stays in the terminal". |
-| Architecture | Add AD-11: agents stay read-only; only the app writes project files, commits or pushes, each after the developer confirms. |
+| Architecture | Add AD-12: agents stay read-only; only the app writes project files, commits or pushes, each after the developer confirms. |
 | UX | Two post-run panels: "Review files" and "Push to GitHub". |
 | Code | Agent prompt gains a file format; new apply and push modules; new endpoints and two panels. |
 | Open PRs | #33 and #34 merge after this, and must be updated on top of it. Conflicts are likely in the agent prompt/call code, `gateway/main.py` and the run view. |
@@ -83,7 +83,7 @@ As a developer, I want to push the applied files to a GitHub repo of my choice, 
 - OLD: "the app only writes the files; committing and pushing them is left to me"
 - NEW: "saving only writes the files; it never commits or pushes. Pushing is Story 6.2"
 
-### 4.4 Architecture: AD-11 (new)
+### 4.4 Architecture: AD-12 (new)
 
 Agents never write project files or run git. The app writes, commits and pushes only what the developer confirmed, through one apply module and one push module.
 

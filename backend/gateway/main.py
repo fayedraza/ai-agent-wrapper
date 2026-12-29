@@ -114,15 +114,20 @@ from engine.errors import (
     FilesChangedError,
     FilesNotReadyError,
     FilesWriteFailedError,
+    PushFailedError,
+    PushRefusedError,
 )
 from engine.apply_files import apply_files, review_files
 from engine.git_state import current_branch
+from engine.push_run import preview_push, push_run
 from engine.mirror import CHECKPOINT_TTL_SECONDS, Mirror
 from engine.models import (
     TERMINAL_STATUSES,
     ApplyFilesRequest,
     FilesReview,
     PlannedBlueprint,
+    PushPreview,
+    PushRequest,
     ResumePreview,
     ResumeRequest,
     RunList,
@@ -679,6 +684,16 @@ async def handle_files_write_failed(request: Request, exc: FilesWriteFailedError
     return _files_error(500, "files.write_failed", exc)
 
 
+@app.exception_handler(PushRefusedError)
+async def handle_push_refused(request: Request, exc: PushRefusedError) -> JSONResponse:
+    return _files_error(400, "push.refused", exc)
+
+
+@app.exception_handler(PushFailedError)
+async def handle_push_failed(request: Request, exc: PushFailedError) -> JSONResponse:
+    return _files_error(502, "push.failed", exc)
+
+
 @app.exception_handler(RunNotResumableError)
 async def handle_run_not_resumable(request: Request, exc: RunNotResumableError) -> JSONResponse:
     return JSONResponse(
@@ -1149,6 +1164,23 @@ def create_files(
     """Story 6.1: write the chosen files into the run's own project, all or
     none. Never commits."""
     return apply_files(redis_client, run_id, run_project(redis_client, run_id), payload.files)
+
+
+@app.get("/api/runs/{run_id}/push", response_model=PushPreview, dependencies=[Depends(to_this_machine)])
+def read_push(run_id: str = Depends(open_run), redis_client: redis.Redis = Depends(get_redis)) -> PushPreview:
+    """Story 6.2: what a push would commit and where it would go."""
+    return preview_push(redis_client, run_id, run_project(redis_client, run_id))
+
+
+@app.post("/api/runs/{run_id}/push", response_model=PushPreview, dependencies=[Depends(from_this_app)])
+def create_push(
+    payload: PushRequest,
+    run_id: str = Depends(open_run),
+    redis_client: redis.Redis = Depends(get_redis),
+) -> PushPreview:
+    """Story 6.2: commit the confirmed files and push them, with the
+    developer's own git and `gh` sign-in."""
+    return push_run(redis_client, run_id, run_project(redis_client, run_id), payload)
 
 
 @app.get("/api/runs/{run_id}/resume", response_model=ResumePreview)

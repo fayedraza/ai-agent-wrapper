@@ -52,3 +52,11 @@ class FilesChangedError(RuntimeError):
 
 class FilesWriteFailedError(RuntimeError):
     """The approved files could not be written."""
+
+
+class PushRefusedError(ValueError):
+    """A push that can't start as asked. Nothing was done."""
+
+
+class PushFailedError(RuntimeError):
+    """A step of a push failed; the steps before it are recorded."""

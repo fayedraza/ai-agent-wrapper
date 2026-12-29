@@ -13,7 +13,7 @@ This PRD is the working reference for the PM, the architecture and UX skills tha
 
 ## 1. Vision
 
-Claude Wrapper replaces the terminal for AI agent orchestration and hand-off — not for general shell use, and not the IDE. Git, test runners, debugging, and ad hoc scripts stay wherever the developer already runs them; what moves out of the terminal specifically is the back-and-forth of directing and questioning Claude's agents. Setup happens in plain language: developers describe the rules, permissions, and subagent personas they want, and the Settings Router maps that intent into a git-aware `.claude/` control center — which Claude can explain back in full whenever the user asks what's actually configured.
+Claude Wrapper replaces the terminal for AI agent orchestration and hand-off — not for general shell use, and not the IDE. Git, test runners, debugging, and ad hoc scripts stay wherever the developer already runs them (except choosing a project's repo and branch, and pushing a run's files); what moves out of the terminal specifically is the back-and-forth of directing and questioning Claude's agents. Setup happens in plain language: developers describe the rules, permissions, and subagent personas they want, and the Settings Router maps that intent into a git-aware `.claude/` control center — which Claude can explain back in full whenever the user asks what's actually configured.
 
 From there, developers submit intent and see a live graph of the plan: which subagents will run, and for the main orchestrator agent and every subagent alike, the specific context sources (MCP servers, local docs, existing Claude context) it draws from, plus the route through that context — the "flight path" — that the Meta-Planner picked to cover what's needed without burning tokens on irrelevant material. Before anything executes, the user approves exactly which files and MCP servers each agent can touch, and can add or revoke that access at any time.
 
@@ -392,8 +392,26 @@ User can save a run in the project under `claude-wrapper-output/`, with an index
 
 **Consequences (testable):**
 - Saved files are readable without the app, and can be reopened or resumed by someone else without access to the original Redis data.
-- The user sees what will be written before it is saved. The app never commits or pushes.
+- The user sees what will be written before it is saved. Saving never commits or pushes; pushing is a separate, confirmed action (FR-34).
 - A saved run opened from someone else is validated as untrusted input and carries no approvals with it.
+
+#### FR-33: Apply proposed files
+
+After a run, the user can review the files its agents propose and write the approved ones into the project. Added 2026-12-28.
+
+**Consequences (testable):**
+- Nothing is written until the user confirms, and only the files they ticked are written, all or none.
+- Agents never write project files themselves.
+- Paths outside the project, links, Git's own files, `.claude/` and saved runs are refused.
+
+#### FR-34: Push to GitHub
+
+The user can commit the applied files and push them to a new or existing GitHub repo, on explicit confirmation, with their own git setup. Added 2026-12-28.
+
+**Consequences (testable):**
+- The account, repo, visibility, branch, message and every file are shown first; only those files are committed.
+- The app never asks for, stores, logs or shows a GitHub credential, and never force-pushes.
+- Files that look like they hold a secret are not pushed unless the user says so for each one.
 
 ## 5. Non-Goals (Explicit)
 
@@ -404,7 +422,7 @@ User can save a run in the project under `claude-wrapper-output/`, with an index
 
 ### 6.1 In Scope
 
-- All 9 features and FR-1 through FR-32 ship together in the v1 release: Settings, Permission Manager, Subagent Task Management, Execution Engine, Human-in-the-Loop & Undo, Question Answering, Post-Run Audit, Dynamic Tools (FastMCP Bridge Synthesis), Usage Telemetry. These ship as a unit because the product's value proposition is trust-through-transparency — a context graph without live telemetry, or bridge synthesis without the same Pre-Flight gate as everything else, would each re-create a version of the terminal's opacity problem the product exists to solve.
+- All 9 features and FR-1 through FR-34 ship together in the v1 release: Settings, Permission Manager, Subagent Task Management, Execution Engine, Human-in-the-Loop & Undo, Question Answering, Post-Run Audit, Dynamic Tools (FastMCP Bridge Synthesis), Usage Telemetry. These ship as a unit because the product's value proposition is trust-through-transparency — a context graph without live telemetry, or bridge synthesis without the same Pre-Flight gate as everything else, would each re-create a version of the terminal's opacity problem the product exists to solve.
 - Single developer per run (no shared/concurrent multi-user sessions).
 - Locally hosted orchestration backend (FastAPI/LangGraph on the developer's own machine), per the architecture doc's technology stack. The opt-in telemetry collection endpoint (FR-26) is a separate, minimal exception — see FR-26's consequences.
 - Works against both a brand-new repo and an existing codebase (per UJ-1).

@@ -49,6 +49,7 @@ from .models import (
     ActiveToolCall,
     AgentSetup,
     AppliedFile,
+    PushRecord,
     RunAgentView,
     RunSummary,
     RunView,
@@ -432,6 +433,18 @@ class Mirror:
     def write_applied(self, run_id: str, files: list[AppliedFile]) -> None:
         self.write_run(run_id, applied_files=_APPLIED.dump_json(files).decode())
 
+    def read_push(self, run_id: str) -> PushRecord | None:
+        """The last push of this run's files (Story 6.2)."""
+        with redis_call():
+            raw = self._client.hget(run_key(run_id), "push")
+        try:
+            return PushRecord.model_validate_json(raw) if raw else None
+        except ValidationError as exc:
+            raise RunCorruptError(f"Run {run_id!r} has an unreadable push record: {exc}") from exc
+
+    def write_push(self, run_id: str, record: PushRecord) -> None:
+        self.write_run(run_id, push=record.model_dump_json())
+
     def list_runs(self) -> list[RunSummary]:
         """Every stored run, newest first, unreadable ones last."""
         fields = ("intent", "status", "created_at", "agents", "resumed_from", "resumed_by", "project_root")
@@ -650,6 +663,7 @@ class Mirror:
                 resumed_by=run.get("resumed_by"),
                 can_resume=unfinished and has_plan and not continued,
                 resume_note=PLAN_GONE_MESSAGE if unfinished and not has_plan and not continued else None,
+                files_written=run.get("applied_files", "[]") != "[]",
                 server_time=utc_now(),
                 agents=views,
             )

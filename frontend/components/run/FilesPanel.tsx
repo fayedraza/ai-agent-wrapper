@@ -116,7 +116,7 @@ function FileRow({ file, ticked, locked, onTick }: FileRowProps) {
  * the project (Story 6.1). Nothing is written before the confirm, and the
  * app never runs, tests, commits or pushes them.
  */
-export default function FilesPanel({ runId }: { runId: string }) {
+export default function FilesPanel({ runId, onWritten }: { runId: string; onWritten: () => void }) {
   const [open, setOpen] = useState(false);
   const [review, setReview] = useState<FilesReview | null>(null);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
@@ -131,6 +131,7 @@ export default function FilesPanel({ runId }: { runId: string }) {
   const [loadFailed, setLoadFailed] = useState(false);
   const writeRef = useRef<HTMLButtonElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
+  const focusError = useRef(false);
   const doneRef = useRef<HTMLParagraphElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
 
@@ -165,6 +166,11 @@ export default function FilesPanel({ runId }: { runId: string }) {
   useEffect(() => {
     if (done !== null) doneRef.current?.focus();
   }, [done]);
+  useEffect(() => {
+    if (error === null || !focusError.current) return;
+    focusError.current = false;
+    errorRef.current?.focus();
+  }, [error, writing]);
   useEffect(() => {
     if (confirming) confirmRef.current?.focus();
   }, [confirming]);
@@ -205,12 +211,13 @@ export default function FilesPanel({ runId }: { runId: string }) {
       setTicked(new Set());
       setConfirming(false);
       setDone(`Wrote ${count(chosen.length)} to `);
+      onWritten();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Writing the files failed.");
       // Whatever went wrong, what is on disk may not be what is shown.
       keepTicks.current = new Map(chosen.map((file) => [keyOf(file), file]));
       reload();
-      setTimeout(() => errorRef.current?.focus());
+      focusError.current = true;
     }
     setWriting(false);
   }

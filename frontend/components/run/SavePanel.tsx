@@ -13,7 +13,7 @@ function formatBytes(bytes: number): string {
 /**
  * Save a finished run as files in the project (Story 3.11): shows the folder,
  * the files and anything that looks like a secret before writing. The app
- * never commits them; that is left to the user.
+ * never commits them here; pushing is its own step (Story 6.2).
  */
 export default function SavePanel({ runId }: { runId: string }) {
   const [open, setOpen] = useState(false);
