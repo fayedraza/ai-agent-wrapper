@@ -301,6 +301,73 @@ export async function saveRun(runId: string, hideSecrets: boolean): Promise<stri
   return ((await response.json()) as { folder: string }).folder;
 }
 
+/** One file an agent proposes, compared with the project now (Story 6.1). */
+export interface ProposedFile {
+  path: string;
+  agent_id: string;
+  state: "new" | "changed" | "same" | "incomplete" | "refused";
+  guessed: boolean;
+  can_apply: boolean;
+  /** Whether it starts ticked. */
+  ticked: boolean;
+  /** Why it can't be written, or starts unticked. */
+  notes: string[];
+  /** Other agents that propose the same path: only one can be written. */
+  also_from: string[];
+  content: string;
+  /** Null when there is nothing to compare, or the files are too long to. */
+  diff: string | null;
+  content_hash: string;
+  disk_hash: string | null;
+}
+
+export interface AppliedFile {
+  path: string;
+  agent_id: string;
+  at: string;
+  /** What happened to it since. */
+  now: "unchanged" | "changed" | "missing";
+}
+
+export interface FilesReview {
+  project_root: string;
+  files: ProposedFile[];
+  applied: AppliedFile[];
+}
+
+/** Whether a finished run seems to propose files, so the review is offered:
+ * the file format, or a heading naming a path in an older run. */
+export function mayProposeFiles(run: RunView): boolean {
+  return run.agents.some(
+    ({ result }) => !!result && (/^@@file:/m.test(result) || /^#{1,6} .*`[^`\s]*\.[^`\s]+`/m.test(result))
+  );
+}
+
+export async function reviewFiles(runId: string, signal?: AbortSignal): Promise<FilesReview> {
+  const response = await apiFetch(`${API_BASE_URL}/api/runs/${encodeURIComponent(runId)}/files`, {}, { signal });
+  if (!response.ok) throw new Error(await readErrorMessage(response, `Reading the files failed (${response.status}).`));
+  return (await response.json()) as FilesReview;
+}
+
+/** Something isn't as it was reviewed: nothing was written. */
+export class FilesChangedError extends Error {}
+
+/** Write exactly these reviewed files into the run's project, all or none. */
+export async function writeFiles(runId: string, files: ProposedFile[]): Promise<FilesReview> {
+  const response = await apiFetch(`${API_BASE_URL}/api/runs/${encodeURIComponent(runId)}/files`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      files: files.map(({ path, agent_id, content_hash, disk_hash }) => ({ path, agent_id, content_hash, disk_hash })),
+    }),
+  });
+  if (!response.ok) {
+    const message = await readErrorMessage(response, `Writing the files failed (${response.status}).`);
+    throw response.status === 409 ? new FilesChangedError(message) : new Error(message);
+  }
+  return (await response.json()) as FilesReview;
+}
+
 /** What resuming would keep and run, if the `rerun` agents run again too. */
 export async function previewResume(runId: string, rerun: string[], signal?: AbortSignal): Promise<ResumeAgent[]> {
   const query = rerun.map((id) => `rerun=${encodeURIComponent(id)}`).join("&");

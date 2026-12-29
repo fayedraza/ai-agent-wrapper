@@ -1,0 +1,145 @@
+import type { Page, Route } from '@playwright/test';
+import { test, expect } from '../support/merged-fixtures';
+
+// Story 6.1: review a run's proposed files and write the ticked ones. All
+// mocked: nothing is written to the project.
+
+const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+const ROOT = '/work/shop';
+
+const run = (result: string, status = 'completed') => ({
+  run_id: 'r1', plan_id: 'p', intent: 'add login', model: 'm', model_source: null, status,
+  created_at: '2026-12-28T10:00:00Z', finished_at: status === 'completed' ? '2026-12-28T10:05:00Z' : null, can_resume: false,
+  agents: [{
+    agent_id: 'main', responsibility: 'main work', depends_on: [], nodes: [], status, result, error: null,
+    input_tokens: 1, output_tokens: 1, started_at: null, finished_at: null,
+  }],
+});
+const WITH_FILES = '@@file: a.py\n```\nx\n```\n@@end-file';
+
+const file = (path: string, more: Record<string, unknown> = {}) => ({
+  path, agent_id: 'main', state: 'new', guessed: false, can_apply: true, ticked: true, notes: [], also_from: [],
+  content: `content of ${path}\n`, diff: null, content_hash: `c-${path}`, disk_hash: null, ...more,
+});
+const review = (files: unknown[], applied: unknown[] = []) => ({ project_root: ROOT, files, applied });
+
+async function openFiles(page: Page, reviews: unknown[], answer: () => ReturnType<typeof json>, result = WITH_FILES) {
+  const writes: { files: { path: string; agent_id: string }[] }[] = [];
+  let reads = 0;
+  await page.route('**/api/runs/r1/events', (route: Route) =>
+    route.fulfill({ status: 200, contentType: 'text/event-stream', body: `event: run\ndata: ${JSON.stringify(run(result))}\n\n` }),
+  );
+  await page.route('**/api/runs/r1/files', (route: Route) => {
+    if (route.request().method() === 'GET') return route.fulfill(json(reviews[Math.min(reads++, reviews.length - 1)]));
+    writes.push(route.request().postDataJSON());
+    return route.fulfill(answer());
+  });
+  await page.goto('/?run=r1');
+  await page.getByRole('button', { name: 'Review files' }).click();
+  return { panel: page.getByRole('region', { name: 'Review files' }), writes };
+}
+
+test.describe('Review files', () => {
+  test('[P0] writes only the ticked files, after a confirm, and lists them', async ({ page }) => {
+    const shown = review([
+      file('src/a.py'),
+      file('b.py'),
+      file('old.py', { state: 'changed', ticked: false, disk_hash: 'd', diff: '--- a/old.py\n+++ b/old.py\n@@ -1 +1 @@\n-one\n+two' }),
+    ]);
+    const { panel, writes } = await openFiles(page, [shown], () =>
+      json(review([file('src/a.py', { state: 'same', can_apply: false, ticked: false })], [
+        { path: 'src/a.py', agent_id: 'main', at: 'x', now: 'unchanged' },
+        { path: 'old.py', agent_id: 'main', at: 'x', now: 'changed' },
+      ])),
+    );
+
+    await expect(panel.getByText("doesn't run or test this code", { exact: false })).toBeVisible();
+    await expect(panel.getByRole('checkbox', { name: 'Write src/a.py from main' })).toBeChecked();
+    await panel.getByRole('checkbox', { name: 'Write b.py from main' }).uncheck();
+    const old = panel.getByRole('checkbox', { name: 'Write old.py from main' });
+    await expect(old).not.toBeChecked();
+    await panel.getByText('Show changes').click();
+    await expect(panel.getByLabel('Changes to old.py from main')).toContainText('+two');
+    await old.check();
+
+    await panel.getByRole('button', { name: 'Write 2 files…' }).click();
+    await expect(panel.getByText('1 file already there will be replaced.', { exact: false })).toBeVisible();
+    expect(writes).toEqual([]);
+    const yes = panel.getByRole('button', { name: 'Yes, write 2 files' });
+    await expect(yes).toBeFocused();
+    await page.keyboard.press('Enter');
+
+    await expect(panel.getByRole('status')).toHaveText(`Wrote 2 files to ${ROOT}.`);
+    await expect(panel.getByRole('status')).toBeFocused();
+    expect(writes).toEqual([{ files: [
+      { path: 'src/a.py', agent_id: 'main', content_hash: 'c-src/a.py', disk_hash: null },
+      { path: 'old.py', agent_id: 'main', content_hash: 'c-old.py', disk_hash: 'd' },
+    ] }]);
+    const written = panel.getByRole('list', { name: 'Written from this run' });
+    await expect(written).toContainText('src/a.py (written)');
+    await expect(written).toContainText('old.py (written, then changed)');
+  });
+
+  test('[P0] two versions of one file are a choice', async ({ page }) => {
+    const shown = review([
+      file('a.py', { ticked: false, also_from: ['other'] }),
+      file('a.py', { ticked: false, agent_id: 'other', also_from: ['main'] }),
+    ]);
+    const { panel, writes } = await openFiles(page, [shown], () => json(review([])));
+    await expect(panel.getByText('Also proposed by other. Choose one.')).toBeVisible();
+    await panel.getByRole('button', { name: 'Tick files to write' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(panel.getByRole('group', { name: 'Confirm writing' })).toHaveCount(0);
+    const mine = panel.getByRole('checkbox', { name: 'Write a.py from main' });
+    await mine.check();
+    await panel.getByRole('checkbox', { name: 'Write a.py from other' }).check();
+    await expect(mine).not.toBeChecked();
+    await panel.getByRole('button', { name: 'Write 1 file…' }).click();
+    await panel.getByRole('button', { name: 'Yes, write 1 file' }).click();
+    await expect.poll(() => writes.map((w) => w.files.map((f) => f.agent_id))).toEqual([['other']]);
+  });
+
+  test('[P0] files that can’t be written say why and can’t be ticked', async ({ page }) => {
+    const shown = review([
+      file('../x', { state: 'refused', can_apply: false, ticked: false, notes: ['The path is outside the project.'] }),
+      file('cut.py', { state: 'incomplete', can_apply: false, ticked: false, notes: ["The agent's reply ended before this file was complete."] }),
+    ]);
+    const { panel } = await openFiles(page, [shown], () => json({}));
+    await expect(panel.getByText('The path is outside the project.')).toBeVisible();
+    await expect(panel.getByText('ended before this file was complete', { exact: false })).toBeVisible();
+    for (const box of await panel.getByRole('checkbox').all()) await expect(box).toBeDisabled();
+  });
+
+  test(
+    '[P0] a change since the review writes nothing and reloads it',
+    { annotation: [{ type: 'skipNetworkMonitoring' }] },
+    async ({ page }) => {
+      const message = 'Something changed since you reviewed these files, so nothing was written. Review them again.';
+      const { panel } = await openFiles(
+        page,
+        [review([file('a.py')]), review([file('a.py', { state: 'changed', ticked: false, disk_hash: 'd', diff: 'x' })])],
+        () => json({ error_code: 'files.changed', message }, 409),
+      );
+      await panel.getByRole('button', { name: 'Write 1 file…' }).click();
+      await panel.getByRole('button', { name: 'Yes, write 1 file' }).click();
+      await expect(panel.getByRole('alert')).toHaveText(message);
+      await expect(panel.getByText('Changes an existing file', { exact: false })).toBeVisible();
+      await expect(panel.getByRole('checkbox', { name: 'Write a.py from main' })).not.toBeChecked();
+    },
+  );
+
+  test('[P1] a run without files has no review, an older one may', async ({ page }) => {
+    await openFiles(page, [review([])], () => json({}), '### `a.py`\n```python\nx\n```');
+    await expect(page.getByText('No complete files were found', { exact: false })).toBeVisible();
+
+    await page.route('**/api/runs/r2/events', (route: Route) =>
+      route.fulfill({
+        status: 200, contentType: 'text/event-stream',
+        body: `event: run\ndata: ${JSON.stringify({ ...run('Just a plan.'), run_id: 'r2' })}\n\n`,
+      }),
+    );
+    await page.goto('/?run=r2');
+    await expect(page.getByRole('button', { name: 'Save run' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Review files' })).toHaveCount(0);
+  });
+});

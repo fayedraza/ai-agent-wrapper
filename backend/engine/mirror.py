@@ -48,6 +48,7 @@ from .models import (
     TERMINAL_STATUSES,
     ActiveToolCall,
     AgentSetup,
+    AppliedFile,
     RunAgentView,
     RunSummary,
     RunView,
@@ -142,6 +143,7 @@ _TOOL_CALLS = TypeAdapter(list[ToolCallRecord])
 _PROBLEMS = TypeAdapter(list[str])
 _UNAVAILABLE = TypeAdapter(list[UnavailableServer])
 _ACTIVE = TypeAdapter(list[ActiveToolCall])
+_APPLIED = TypeAdapter(list[AppliedFile])
 
 
 def _json_list(node: dict[str, str], name: str, adapter: TypeAdapter, run_id: str, agent_id: str) -> list:
@@ -417,6 +419,18 @@ class Mirror:
         """The project folder the run ran in; None for runs from before Story 1.5a."""
         with redis_call():
             return self._client.hget(run_key(run_id), "project_root") or None
+
+    def read_applied(self, run_id: str) -> list[AppliedFile]:
+        """The files written from this run (Story 6.1), one per path."""
+        with redis_call():
+            raw = self._client.hget(run_key(run_id), "applied_files")
+        try:
+            return _APPLIED.validate_json(raw) if raw else []
+        except ValidationError as exc:
+            raise RunCorruptError(f"Run {run_id!r} has an unreadable list of written files: {exc}") from exc
+
+    def write_applied(self, run_id: str, files: list[AppliedFile]) -> None:
+        self.write_run(run_id, applied_files=_APPLIED.dump_json(files).decode())
 
     def list_runs(self) -> list[RunSummary]:
         """Every stored run, newest first, unreadable ones last."""

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from brain.meta_planner.models import DagBlueprint, Node, TaskType
 from brain.meta_planner.preflight import PreflightDecision
@@ -91,6 +91,66 @@ class SaveRequest(BaseModel):
 
 class SaveResponse(BaseModel):
     folder: str
+
+
+class AppliedFile(BaseModel):
+    """A proposed file written into the project (Story 6.1), kept with the
+    run. Hashes are SHA-256 of the bytes on disk; `before` is None for a
+    file that was new."""
+
+    path: str
+    agent_id: str
+    before: str | None
+    after: str
+    at: str
+
+
+class ProposedFileView(BaseModel):
+    """One file an agent proposes, compared with the project now."""
+
+    path: str
+    agent_id: str
+    state: Literal["new", "changed", "same", "incomplete", "refused"]
+    # Found by heading and code block, in a run from before Story 6.1.
+    guessed: bool = False
+    can_apply: bool
+    # Whether it starts ticked.
+    ticked: bool
+    # Why it can't be applied or starts unticked, in plain words.
+    notes: list[str] = []
+    # Other agents that propose the same path: only one can be applied.
+    also_from: list[str] = []
+    content: str
+    # Unified diff against the file on disk, for `changed`; None when the
+    # files are too long to compare.
+    diff: str | None = None
+    content_hash: str
+    # None when there is no such file.
+    disk_hash: str | None = None
+
+
+class AppliedFileView(AppliedFile):
+    # What happened to it since.
+    now: Literal["unchanged", "changed", "missing"]
+
+
+class FilesReview(BaseModel):
+    project_root: str
+    files: list[ProposedFileView]
+    applied: list[AppliedFileView]
+
+
+class FileChoice(BaseModel):
+    """A file as it was reviewed; it is written only if both still match."""
+
+    path: str
+    agent_id: str
+    content_hash: str
+    disk_hash: str | None
+
+
+class ApplyFilesRequest(BaseModel):
+    files: list[FileChoice] = Field(min_length=1, max_length=1000)
 
 
 class RunSummary(BaseModel):

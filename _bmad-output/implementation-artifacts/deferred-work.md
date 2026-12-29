@@ -291,3 +291,7 @@ Findings surfaced incidentally during review that are pre-existing or out of sco
 - The second planning pass's cost (a second Claude call when found servers are offered) isn't included in the plan's estimate or shown in the UI.
 
 - **Sign-in (OAuth) for hosted MCP servers (new story, after 4.4)** — from Story 4.3d, 2026-12-22. Official hosted servers that need a browser sign-in are shown in Pre-Flight with "Needs a <domain> sign-in, which this app can't do yet" and can't be approved. Build the MCP OAuth flow (authorization-server discovery from `WWW-Authenticate`, PKCE, tokens kept in memory or the OS keychain, never in Redis, logs or Claude's context) so they can be used in a run.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-1-review-and-write-files.md`
+  summary: Writing a run's files while another run is executing in the same project gives no warning, though that run's agents may read some files before and some after the write.
+  evidence: Story 1.5b warns before switching branches in the same situation; the 6.1 spec doesn't cover it.

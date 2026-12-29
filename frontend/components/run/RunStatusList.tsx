@@ -9,6 +9,7 @@ import type { PlannedBlueprint } from "@/lib/meta-planner-api";
 import { activeCalls, callingText, toolCounts } from "@/lib/tool-activity";
 import {
   isRunFinished,
+  mayProposeFiles,
   runHref,
   stopAgent,
   stopRun,
@@ -19,6 +20,7 @@ import {
 } from "@/lib/runs-api";
 import AgentGraphPanel from "./AgentGraphPanel";
 import { KeepOfferLine, useKeepOffers } from "./KeepOffers";
+import FilesPanel from "./FilesPanel";
 import KeepServerDialog from "./KeepServerDialog";
 import ResumePanel from "./ResumePanel";
 import SavePanel from "./SavePanel";
@@ -728,6 +730,7 @@ export default function RunStatusList({
       {run && TERMINAL_STATUSES.has(run.status) && (
         <div className="mt-space-3 flex flex-wrap items-center gap-space-2">
           {run.can_resume && <ResumePanel runId={runId} onPlan={onResumePlan} onStale={reload} />}
+          {mayProposeFiles(run) && <FilesPanel runId={runId} />}
           <SavePanel runId={runId} />
         </div>
       )}

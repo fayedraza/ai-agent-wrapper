@@ -1,0 +1,109 @@
+---
+title: 'Story 6.1: Review proposed files and write the ones I approve'
+type: 'feature'
+created: '2026-12-28'
+status: 'in-review'
+review_loop_iteration: 0
+baseline_commit: 'efb25fa92f6ee0c5f9c4c111c876ca7fdda261e6'
+context: ['{project-root}/_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-28.md', '{project-root}/_bmad-output/implementation-artifacts/spec-1-5b-git-actions.md']
+---
+
+<frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
+
+## Intent
+
+**Problem:** A finished run leaves its proposed code inside each agent's text. Nothing turns it into files, so a run never produces an app.
+
+**Approach:** Agents give complete files in an exact format inside their reply. After the run, a "Review files" panel lists them; the app writes only the ones the developer ticks and confirms.
+
+## Boundaries & Constraints
+
+**Always:**
+- Agents stay read-only. Files are read from the stored reply at review time; the reply is the only source.
+- Format, each on its own line: `@@file: <path>`, a fence, the complete content, the closing fence, `@@end-file`. The end is a closing fence followed directly by `@@end-file`, so code fences inside a file (a README) can't cut it short.
+- Review is offered once a run has ended, whatever its outcome, when it proposes at least one file.
+- Each file shows its path, agent, "new" or "changes an existing file", and its content, or a diff for changes.
+- Starts ticked: a complete, new file, proposed by one agent, with no warning. Everything else starts unticked with its reason.
+- Applying sends the path, agent, and hashes of the content reviewed and of the file on disk. If either differs now, nothing is written and the review reloads.
+- All or nothing: a failed write puts back every file already written, and removes folders it created.
+- What was written (path, agent, hashes, time) is stored with the run in Redis, for Stories 6.2 and 5.3.
+- Writing goes to the run's own project, never whichever project is open now.
+- Both panel and result say: the app doesn't run or test this code, and files from different agents may not fit together.
+- The apply endpoint accepts only JSON from this app's page (same check as PR #34).
+
+**Ask First:** a new dependency; deleting or renaming project files; any git command.
+
+**Never:**
+- Write without a confirm, or write a file that wasn't shown.
+- Write outside the project, through a symbolic link, or to `.git`, `.claude`, `claude-wrapper-output` or `.mcp.json` (any letter case).
+- Run, install, format or test the written code. Commit or push (Story 6.2).
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----------|--------------|---------------------------|----------------|
+| New file | one agent, complete | ticked; written on confirm, folders created | N/A |
+| Existing file | path exists | diff, unticked; keeps its permissions | N/A |
+| Two agents, one path | both complete | a choice between them, none picked | apply refuses two for one path |
+| Same agent repeats a path | two complete versions | the last one is used | N/A |
+| Cut off | no end line, or the agent paused inside the file | "incomplete", can't be ticked | N/A |
+| Changed since the run | the agent read it; hash differs | warning, unticked | N/A |
+| Agent didn't see all of it | never read, or over the prompt limit | warning that content may be lost, unticked | N/A |
+| Changed during review | hash differs on apply | nothing written, review reloads | 409, plain message |
+| Unsafe path | absolute, `..`, link, `.git/…` | shown as refused, can't be ticked | 400 if sent anyway |
+| Paths that clash | `App.py` + `app.py`, or `a` + `a/b` | can't be applied together | 400, names both |
+| Likely secret | content or a name like `.env` | flagged, unticked | N/A |
+| Hidden secret | saved run with "[hidden: …]" in the file | "a secret was hidden", can't be ticked | N/A |
+| Identical | same as on disk | "already in the project", nothing to tick | N/A |
+| Write fails | disk full, no permission | earlier writes put back | plain message; says so if a file couldn't be put back |
+| Older run | heading with a path, then a code block | "guessed from the report", unticked | N/A |
+
+</frozen-after-approval>
+
+## Code Map
+
+- `backend/engine/agent_call.py`
+  - `SYSTEM_PROMPT` :108 says "proposed changes (for example as diffs)"; replace with the file format.
+  - `_Fences` :182, used by `strip_markers` :239 and `NodeMarkers` :259: treat everything from `@@file:` to `@@end-file` as inside a block, so an inner fence can't hide a later `@@question:`.
+  - `join_text` :1219 adds a line break where a paused reply resumes, which would corrupt a file cut there: insert `@@file-cut` when the kept text ends inside a file. `CONTINUE` :668 asks for such a file again from its start.
+  - `fingerprint` :579 (hash of a project file); `_read_file` :516 cuts at `MAX_FILE_CHARS` (`brain/meta_planner/prompt_limits.py`).
+- `backend/engine/saved_runs.py`: `_write_files` :471 (staged write, then replace) and `_check_no_link` :199 are the patterns to follow. `OUTPUT_DIR_NAME` :53.
+- `backend/engine/secret_scan.py`: `SecretScanner`, and its "[hidden: looks like a …]" text. `brain/meta_planner/secret_files.py`: `is_secret_path`.
+- `backend/engine/mirror.py`: `run_key` :71, `read_run` :561. `RunAgentView.file_fingerprints` (`models.py` :273) is what the agent read.
+- `backend/gateway/main.py`: `read_save`/`create_save` :1047-1061 show `open_run` and `run_project`. Copy `from_this_app`, `RequestRefusedError` and `_LOCAL_HOST` unchanged from `origin/feat/epic-4-story-4-2-revoke-mid-run`, so updating #34 is simple.
+- `frontend/components/run/SavePanel.tsx` (panel pattern), `RunStatusList.tsx` :728 (where it goes), `frontend/lib/runs-api.ts` :287.
+- Tests: `backend/tests/engine/test_saved_runs.py`, `tests/e2e/save-run.spec.ts`, `tests/support/live-run.ts`.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [x] `backend/engine/agent_call.py` -- file format in the prompt, fence tracking, cut line -- agents give files that can be read back exactly
+- [x] `backend/engine/proposed_files.py` (new) -- read files from replies, including the guess for older runs -- pure, no disk access
+- [x] `backend/engine/apply_files.py` (new) -- path checks, review (state, diff, warnings), apply with put-back, record -- the only code that writes project files
+- [x] `backend/engine/models.py`, `mirror.py` -- review/apply models; applied files stored with the run
+- [x] `backend/gateway/main.py` -- `GET` and `POST /api/runs/{run_id}/files`, with `from_this_app` on the POST
+- [x] `frontend/lib/runs-api.ts`, `frontend/components/run/FilesPanel.tsx` (new), `RunStatusList.tsx` -- the panel
+- [x] `backend/tests/engine/test_proposed_files.py`, `test_apply_files.py`, `test_agent_call`-level marker tests, `tests/e2e/review-files.spec.ts` -- every matrix row
+
+**Acceptance Criteria:**
+- Given a finished run with proposed files, when I tick some and confirm, then exactly those are in the project and the panel lists them.
+- Given a file holding code fences and `@@question:` text, when it is read back, then its content is unchanged and the agent didn't pause.
+- Given I reopen the run later, when I open the panel, then it shows what was written before and what has changed since.
+- Given a request from another website, when it posts to the apply endpoint, then it is refused.
+
+## Design Notes
+
+A closing fence counts only when the next line is `@@end-file`. A new `@@file:` before that marks the earlier file incomplete.
+
+`difflib` is slow on large inputs: above 5,000 lines on either side, show both sizes and the full new content instead of a diff.
+
+## Verification
+
+**Commands:**
+- `cd backend && uv run pytest -q` -- expected: all pass (Redis up)
+- `cd backend && uvx ruff check --select F .` -- expected: clean
+- `cd frontend && npx tsc --noEmit && npm run lint && npm run build` -- expected: clean
+- `npm run test:e2e` -- expected: all pass
+
+**Manual checks:**
+- Run the teaching-assistant task again in a throwaway folder, write its files, and compare them with the panel.

@@ -36,3 +36,19 @@ class AgentNotInTroubleError(RuntimeError):
 
 class AgentNotWaitingError(RuntimeError):
     """An answer for an agent that isn't (any more) waiting on a question."""
+
+
+class FilesNotReadyError(RuntimeError):
+    """Reviewing or writing the files of a run that hasn't ended."""
+
+
+class FileNotAllowedError(ValueError):
+    """A file that may not be written: unsafe path, incomplete, or clashing."""
+
+
+class FilesChangedError(RuntimeError):
+    """A proposed file, or the file on disk, isn't what was reviewed."""
+
+
+class FilesWriteFailedError(RuntimeError):
+    """The approved files could not be written."""
