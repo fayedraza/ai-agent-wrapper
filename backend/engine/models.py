@@ -162,14 +162,25 @@ class ApplyFilesRequest(BaseModel):
 PushStep = Literal["create", "connect", "branch", "commit", "push", "pull_request"]
 
 
+class EarlierPush(BaseModel):
+    branch: str | None = None
+    repo_url: str | None = None
+    pull_request_url: str | None = None
+
+
 class PushRecord(BaseModel):
     """A push of a run's files (Story 6.2), kept with the run: what was
     asked, and the steps that finished, so a retry never repeats one."""
 
     steps: list[PushStep] = []
     remote: str | None = None
+    # Its address and the GitHub account when it was confirmed: going on
+    # with anything else needs a new confirm.
+    remote_url: str | None = None
+    account: str | None = None
     # The repo's page, when it is on GitHub.
     repo_url: str | None = None
+    private: bool | None = None
     # A repo this push created and hasn't connected yet.
     clone_url: str | None = None
     branch: str | None = None
@@ -178,11 +189,20 @@ class PushRecord(BaseModel):
     message: str = ""
     files: list[str] = []
     commit: str | None = None
+    # HEAD just before committing ("" for no commit yet), so a commit whose
+    # record was lost is still recognised.
+    before_commit: str | None = None
+    # A repo made for a project with commits: its own branch goes first, so
+    # it is the repo's main one.
+    push_base: bool = False
     wants_pull_request: bool = False
     pull_request_url: str | None = None
     # Why it stopped; None while it runs and once it is done.
     error: str | None = None
     done: bool = False
+    # The developer chose not to go on with it.
+    dropped: bool = False
+    earlier: list[EarlierPush] = []
     at: str
 
 
@@ -229,6 +249,8 @@ class PushPreview(BaseModel):
     # None in a detached HEAD.
     branch: str | None = None
     has_commits: bool = False
+    # The commit it is at: a confirm holds only while branch and commit do.
+    head: str | None = None
     account: GitHubAccount = GitHubAccount()
     remotes: list[PushRemote] = []
     files: list[PushFile] = []
@@ -254,15 +276,20 @@ class PushRequest(BaseModel):
     resume: bool = False
     # Only make a git repo of the project (Story 1.5b's `git init`).
     init: bool = False
+    # Don't go on with an unfinished push; its commit stays.
+    drop: bool = False
     # Exactly one of the two: a new GitHub repo's name, or a remote's.
     new_repo: str | None = None
     private: bool = True
     remote: str | None = None
     # The account shown when it was confirmed.
     account: str | None = None
+    # The branch and commit shown when it was confirmed.
+    on_branch: str | None = None
+    head: str | None = None
     # A new branch; None for a repo without commits.
     branch: str | None = None
-    message: str = ""
+    message: str = Field(default="", max_length=5000)
     files: list[PushFileChoice] = Field(default=[], max_length=2000)
     pull_request: bool = False
 

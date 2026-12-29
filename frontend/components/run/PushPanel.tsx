@@ -40,8 +40,13 @@ interface Form {
 function startForm(preview: PushPreview, before: Form | null): Form {
   const canCreate = preview.account.login !== null;
   const known = before !== null && (before.target === NEW_REPO ? canCreate : preview.remotes.some((r) => r.name === before.target));
-  // A repo a failed push made and connected is the one to go on with.
-  const made = preview.last && !preview.last.done && preview.last.steps.includes("connect") ? preview.last.remote : null;
+  // A repo a failed push made and connected is the one to go on with,
+  // unless another place was chosen since.
+  const last = preview.last;
+  const made =
+    last && !last.done && !last.dropped && last.steps.includes("connect") && (before === null || before.target === NEW_REPO)
+      ? (preview.remotes.find((r) => r.name === last.remote)?.name ?? null)
+      : null;
   const pushable = new Set(preview.files.filter((file) => file.can_push).map((file) => file.path));
   return {
     target: made ?? (known ? before.target : (preview.remotes[0]?.name ?? NEW_REPO)),
@@ -80,6 +85,7 @@ export default function PushPanel({ runId }: { runId: string }) {
   const [attempt, setAttempt] = useState(0);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const startRef = useRef<HTMLButtonElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
   const messageRef = useRef<HTMLParagraphElement>(null);
   // Set when a push ends: the button that had focus is gone, so the result
   // gets it as soon as it is drawn.
@@ -108,10 +114,15 @@ export default function PushPanel({ runId }: { runId: string }) {
   }, [confirming]);
 
   useEffect(() => {
-    if (working || !focusResult.current || !messageRef.current) return;
+    if (working || !focusResult.current || (preview === null && error === null)) return;
     focusResult.current = false;
-    messageRef.current.focus();
+    (messageRef.current ?? sectionRef.current)?.focus();
   }, [working, preview, error]);
+
+  function checkAgain() {
+    setError(null);
+    reload();
+  }
 
   function reload() {
     setConfirming(false);
@@ -145,7 +156,7 @@ export default function PushPanel({ runId }: { runId: string }) {
 
   const last = preview?.last ?? null;
   // Committed but not all the way there: only the rest is left to do.
-  const unfinished = last !== null && last.commit !== null && !last.done;
+  const unfinished = last !== null && last.commit !== null && !last.done && !last.dropped;
 
   return (
     <>
@@ -167,10 +178,12 @@ export default function PushPanel({ runId }: { runId: string }) {
         {open ? "Close push" : "Push to GitHub"}
       </button>
       <section
+        ref={sectionRef}
+        tabIndex={-1}
         id="push-panel"
         aria-label="Push to GitHub"
         hidden={!open}
-        className="order-last w-full rounded-md border border-black/10 bg-surface px-space-5 py-space-4 text-small text-text1 dark:border-white/10 dark:bg-surface-dark dark:text-text1-dark"
+        className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent order-last w-full rounded-md border border-black/10 bg-surface px-space-5 py-space-4 text-small text-text1 dark:border-white/10 dark:bg-surface-dark dark:text-text1-dark"
       >
         {error && (
           <p
@@ -186,10 +199,7 @@ export default function PushPanel({ runId }: { runId: string }) {
         {preview === null && error && !working && (
           <button
             type="button"
-            onClick={() => {
-              setError(null);
-              reload();
-            }}
+            onClick={checkAgain}
             className={SECONDARY_BUTTON}
           >
             Try again
@@ -197,7 +207,7 @@ export default function PushPanel({ runId }: { runId: string }) {
         )}
         {preview && (
           <>
-            {last && (last.done || last.steps.length > 0) && (
+            {last && (last.done || last.steps.length > 0 || (last.error && !error)) && (
               <div className="mb-space-4">
                 <p
                   ref={error ? undefined : messageRef}
@@ -205,7 +215,11 @@ export default function PushPanel({ runId }: { runId: string }) {
                   role={last.done && !error ? "status" : undefined}
                   className={`font-semibold ${FOCUS}`}
                 >
-                  {last.done ? `Pushed ${count(last.files.length)} to ${last.branch}.` : "The last push didn't finish."}
+                  {last.done
+                    ? `Pushed ${count(last.files.length)} to ${last.branch}.`
+                    : last.dropped
+                      ? "The last push was stopped."
+                      : "The last push didn't finish."}
                 </p>
                 <ul aria-label="Finished steps" className="mt-space-1">
                   {last.steps.map((step) => (
@@ -224,24 +238,59 @@ export default function PushPanel({ runId }: { runId: string }) {
                       </a>
                     </p>
                   ))}
+                {last.dropped && last.commit && !last.steps.includes("push") && (
+                  <p className="mt-space-1">
+                    Its commit is on your branch <span className="break-all font-mono">{last.branch}</span>. You can push it
+                    from your terminal.
+                  </p>
+                )}
+                {last.earlier.length > 0 && (
+                  <details className="mt-space-1">
+                    <summary className={`cursor-pointer ${FOCUS}`}>Earlier pushes</summary>
+                    <ul className="mt-space-1">
+                      {last.earlier.map((push, index) => (
+                        <li key={index} className="break-all">
+                          {push.branch}
+                          {[push.repo_url, push.pull_request_url]
+                            .filter((url): url is string => !!url && url.startsWith("https://"))
+                            .map((url) => (
+                              <a key={url} href={url} target="_blank" rel="noopener noreferrer" className={`ml-space-2 ${LINK}`}>
+                                {url}
+                              </a>
+                            ))}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
               </div>
             )}
             {preview.running ? (
               <>
                 <p>This push is still running.</p>
-                <button type="button" onClick={reload} className={`mt-space-3 ${SECONDARY_BUTTON}`}>
+                <button type="button" onClick={checkAgain} className={`mt-space-3 ${SECONDARY_BUTTON}`}>
                   Check again
                 </button>
               </>
             ) : unfinished ? (
-              <button
-                type="button"
-                aria-disabled={working}
-                onClick={() => void send({ resume: true })}
-                className={PRIMARY_BUTTON}
-              >
-                {working ? "Pushing…" : last.steps.includes("push") ? "Retry the pull request" : "Retry the push"}
-              </button>
+              <div className="flex flex-wrap gap-space-2">
+                <button
+                  type="button"
+                  aria-disabled={working}
+                  onClick={() => void send({ resume: true })}
+                  className={PRIMARY_BUTTON}
+                >
+                  {working ? "Working…" : last.steps.includes("push") ? "Retry the pull request" : "Retry the push"}
+                </button>
+                <button
+                  type="button"
+                  aria-disabled={working}
+                  onClick={() => void send({ drop: true })}
+                  className={SECONDARY_BUTTON}
+                >
+                  {last.steps.includes("push") ? "Finish without it" : "Stop this push"}
+                </button>
+              </div>
             ) : preview.not_a_repo ? (
               <>
                 <p>{preview.problem}</p>
@@ -257,7 +306,7 @@ export default function PushPanel({ runId }: { runId: string }) {
             ) : preview.problem ? (
               <>
                 <p className="break-words">{preview.problem}</p>
-                <button type="button" onClick={reload} className={`mt-space-3 ${SECONDARY_BUTTON}`}>
+                <button type="button" onClick={checkAgain} className={`mt-space-3 ${SECONDARY_BUTTON}`}>
                   Check again
                 </button>
               </>
@@ -278,6 +327,9 @@ export default function PushPanel({ runId }: { runId: string }) {
     const remote = shown.remotes.find((r) => r.name === values.target);
     const newBranch = shown.has_commits && shown.made_branch === null;
     const branch = shown.made_branch ?? (shown.has_commits ? values.branch.trim() : (shown.branch ?? ""));
+    const base = shown.branch;
+    // Only right after making it: the repo is still empty.
+    const alsoBase = creating && newBranch;
     const canOpenPullRequest = !creating && !!remote?.github && login !== null && shown.has_commits;
     const chosen = shown.files.filter((file) => file.can_push && values.ticked.has(file.path));
     const blocked = chosen.filter((file) => file.secrets.length > 0 && !values.anyway.has(file.path));
@@ -442,8 +494,10 @@ export default function PushPanel({ runId }: { runId: string }) {
             <p className="break-words">
               Commit {count(chosen.length)} and push to branch {branch} of {place}
               {visibility && ` (${visibility})`}
-              {values.pullRequest && canOpenPullRequest && ", then open a pull request"}?
+              {values.pullRequest && canOpenPullRequest && `, then open a pull request into ${base}`}?
             </p>
+            {alsoBase && <p className="mt-space-1">Your branch {base} goes too, as the new repo&apos;s main branch.</p>}
+            {newBranch && <p className="mt-space-1">Your project then stays on {branch}.</p>}
             <div className="mt-space-2 flex flex-wrap gap-space-2">
               <button
                 ref={confirmRef}
@@ -455,6 +509,8 @@ export default function PushPanel({ runId }: { runId: string }) {
                     private: values.isPrivate,
                     remote: creating ? null : values.target,
                     account: login,
+                    on_branch: shown.branch,
+                    head: shown.head,
                     branch: newBranch ? branch : null,
                     message: values.message,
                     files: chosen.map(({ path, hash }) => ({ path, hash, push_anyway: values.anyway.has(path) })),

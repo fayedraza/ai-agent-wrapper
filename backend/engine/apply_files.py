@@ -63,7 +63,7 @@ MAX_DIFF_LINES = 5000
 CHANGED_MESSAGE = "Something changed since you reviewed these files, so nothing was written. Review them again."
 
 # One apply at a time: the check and the writes belong together.
-_apply_lock = threading.Lock()
+apply_lock = threading.Lock()
 
 
 # --- paths ---------------------------------------------------------------
@@ -490,7 +490,7 @@ def apply_files(
     """Write the chosen files, all or none, and return the new review."""
     root = project_root.resolve()
     mirror = Mirror(client)
-    with _apply_lock:
+    with apply_lock:
         run = _ended_run(client, run_id)
         chosen = _chosen(_items(run, root, compare=False), choices)
         at = now()

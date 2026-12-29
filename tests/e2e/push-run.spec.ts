@@ -19,13 +19,13 @@ const file = (path: string, more: Record<string, unknown> = {}) => ({
   path, kind: 'written', can_push: true, ticked: true, notes: [], secrets: [], hash: `h-${path}`, ...more,
 });
 const preview = (more: Record<string, unknown> = {}) => ({
-  project_root: '/work/shop', problem: null, not_a_repo: false, running: false, branch: 'main', has_commits: false,
+  project_root: '/work/shop', problem: null, not_a_repo: false, running: false, branch: 'main', has_commits: false, head: null,
   account: { login: 'dana', other_accounts: 1, problem: null }, remotes: [], files: [file('a.py'), file('b.py')],
   made_branch: null, suggested_repo: 'shop', suggested_branch: 'run/a-shop', suggested_message: 'Add files', last: null, ...more,
 });
 const record = (more: Record<string, unknown> = {}) => ({
   steps: ['create', 'connect', 'commit', 'push'], remote: 'origin', repo_url: 'https://github.com/dana/shop', branch: 'main',
-  files: ['a.py', 'b.py'], commit: 'c', pull_request_url: null, error: null, done: true, ...more,
+  files: ['a.py', 'b.py'], commit: 'c', pull_request_url: null, error: null, done: true, dropped: false, earlier: [], ...more,
 });
 const origin = { name: 'origin', url: 'https://github.com/dana/shop.git', github: 'dana/shop', private: true };
 
@@ -47,7 +47,9 @@ async function openPush(page: Page, previews: unknown[], answers: ReturnType<typ
 
 test.describe('Push to GitHub', () => {
   test('[P0] a new private repo: everything is shown, then confirmed, then linked', async ({ page }) => {
-    const { panel, sent } = await openPush(page, [preview()], [json(preview({ last: record(), files: [] }))]);
+    const { panel, sent } = await openPush(page, [preview()], [
+      json(preview({ last: record({ files: ['a.py'], repo_url: 'https://github.com/dana/my-shop' }), files: [] })),
+    ]);
     await expect(panel.getByText('GitHub account: dana', { exact: false })).toContainText('gh auth switch');
     await expect(panel.getByLabel('Repo name')).toHaveValue('shop');
     await expect(panel.getByRole('checkbox', { name: 'Private' })).toBeChecked();
@@ -59,11 +61,11 @@ test.describe('Push to GitHub', () => {
     expect(sent).toEqual([]);
     await expect(panel.getByRole('button', { name: 'Yes, push' })).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(panel.getByRole('status')).toHaveText('Pushed 2 files to main.');
+    await expect(panel.getByRole('status')).toHaveText('Pushed 1 file to main.');
     await expect(panel.getByRole('status')).toBeFocused();
-    await expect(panel.getByRole('link', { name: 'https://github.com/dana/shop' })).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(panel.getByRole('link', { name: 'https://github.com/dana/my-shop' })).toHaveAttribute('rel', 'noopener noreferrer');
     expect(sent).toEqual([{
-      new_repo: 'my-shop', private: true, remote: null, account: 'dana', branch: null, message: 'Add files',
+      new_repo: 'my-shop', private: true, remote: null, account: 'dana', on_branch: 'main', head: null, branch: null, message: 'Add files',
       files: [{ path: 'a.py', hash: 'h-a.py', push_anyway: false }], pull_request: false,
     }]);
   });
@@ -77,7 +79,8 @@ test.describe('Push to GitHub', () => {
     await panel.getByLabel('New branch, made from main').fill('run/x');
     await panel.getByRole('checkbox', { name: 'Open a pull request' }).check();
     await panel.getByRole('button', { name: 'Push 2 files…' }).click();
-    await expect(panel.getByText('then open a pull request?', { exact: false })).toBeVisible();
+    await expect(panel.getByText('then open a pull request into main?', { exact: false })).toBeVisible();
+    await expect(panel.getByText('Your project then stays on run/x.')).toBeVisible();
     await panel.getByRole('button', { name: 'Yes, push' }).click();
     await expect(panel.getByRole('link', { name: 'https://github.com/dana/shop/pull/7' })).toBeVisible();
     expect(sent[0]).toMatchObject({ new_repo: null, remote: 'origin', branch: 'run/x', pull_request: true });
@@ -118,6 +121,84 @@ test.describe('Push to GitHub', () => {
     expect(sent[1]).toEqual({ resume: true });
   });
 
+  test('[P0] a public repo is confirmed as public, and a project with commits brings its main branch', async ({ page }) => {
+    const { panel, sent } = await openPush(page, [preview({ has_commits: true, head: 'abc' })], [json(preview({ last: record(), files: [] }))]);
+    await panel.getByRole('checkbox', { name: 'Private' }).uncheck();
+    await expect(panel.getByText('Anyone on the internet will be able to see it.')).toBeVisible();
+    await panel.getByRole('button', { name: 'Push 2 files…' }).click();
+    await expect(panel.getByText('of dana/shop (public)?', { exact: false })).toBeVisible();
+    await expect(panel.getByText("Your branch main goes too, as the new repo's main branch.")).toBeVisible();
+    await panel.getByRole('button', { name: 'Yes, push' }).click();
+    await expect(panel.getByRole('status')).toBeVisible();
+    expect(sent[0]).toMatchObject({ private: false, new_repo: 'shop', branch: 'run/a-shop', head: 'abc' });
+  });
+
+  test('[P0] when the commit fails after the repo was made, trying again uses that repo', SKIP, async ({ page }) => {
+    const failed = record({ steps: ['create', 'connect'], commit: null, done: false, error: 'lint failed' });
+    const { panel, sent } = await openPush(
+      page,
+      [preview(), preview({ remotes: [origin], last: failed })],
+      [json({ error_code: 'push.failed', message: 'lint failed' }, 502), json(preview({ remotes: [origin], last: record(), files: [] }))],
+    );
+    for (const attempt of [0, 1]) {
+      await panel.getByRole('button', { name: 'Push 2 files…' }).click();
+      await panel.getByRole('button', { name: 'Yes, push' }).click();
+      if (attempt === 0) await expect(panel.getByRole('radio', { name: 'origin: dana/shop (private)' })).toBeChecked();
+    }
+    await expect(panel.getByRole('status')).toBeVisible();
+    expect(sent[1]).toMatchObject({ new_repo: null, remote: 'origin' });
+  });
+
+  test('[P0] a push that can’t succeed can be stopped', async ({ page }) => {
+    const failed = record({ steps: ['branch', 'commit'], branch: 'run/x', repo_url: null, done: false, error: 'not allowed' });
+    const { panel, sent } = await openPush(
+      page, [preview({ has_commits: true, last: failed, files: [] })],
+      [json(preview({ has_commits: true, last: { ...failed, dropped: true, error: null } }))],
+    );
+    await expect(panel.getByText('not allowed')).toBeVisible();
+    await panel.getByRole('button', { name: 'Stop this push' }).click();
+    await expect(panel.getByText('The last push was stopped.')).toBeFocused();
+    await expect(panel.getByText('Its commit is on your branch run/x', { exact: false })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Push 2 files…' })).toBeVisible();
+    expect(sent).toEqual([{ drop: true }]);
+  });
+
+  test('[P0] appears once files are written, and the header follows the new branch', async ({ page }) => {
+    let branch = 'main';
+    const written = { ...run(false), agents: [{ ...run(false).agents[0], result: '@@file: a.py\n```\nx\n```\n@@end-file' }] };
+    await page.route('**/api/projects/current', (route: Route) =>
+      route.fulfill(json({ project: { path: '/work/shop', name: 'shop', branch, is_git: true }, locked: false, problem: null, suggestion: null })),
+    );
+    await page.route('**/api/runs/r1/events', (route: Route) =>
+      route.fulfill({ status: 200, contentType: 'text/event-stream', body: `event: run\ndata: ${JSON.stringify(written)}\n\n` }),
+    );
+    const proposed = {
+      path: 'a.py', agent_id: 'main', state: 'new', guessed: false, can_apply: true, ticked: true, notes: [], also_from: [],
+      content: 'x', diff: null, content_hash: 'c', disk_hash: null,
+    };
+    await page.route('**/api/runs/r1/files', (route: Route) =>
+      route.fulfill(json({ project_root: '/work/shop', files: [proposed], applied: [] })),
+    );
+    await page.route('**/api/runs/r1/push', (route: Route) => {
+      if (route.request().method() === 'GET') return route.fulfill(json(preview({ has_commits: true, remotes: [origin] })));
+      branch = 'run/a-shop';
+      return route.fulfill(json(preview({ last: record({ branch }), files: [] })));
+    });
+    await page.goto('/?run=r1');
+    await expect(page.getByTestId('current-branch')).toContainText('main');
+    const files = page.getByRole('region', { name: 'Review files' });
+    await page.getByRole('button', { name: 'Review files' }).click();
+    await expect(page.getByRole('button', { name: 'Push to GitHub' })).toHaveCount(0);
+    await files.getByRole('button', { name: 'Write 1 file…' }).click();
+    await files.getByRole('button', { name: 'Yes, write 1 file' }).click();
+    await page.getByRole('button', { name: 'Push to GitHub' }).click();
+    const panel = page.getByRole('region', { name: 'Push to GitHub' });
+    await panel.getByRole('button', { name: 'Push 2 files…' }).click();
+    await panel.getByRole('button', { name: 'Yes, push' }).click();
+    await expect(panel.getByRole('status')).toBeVisible();
+    await expect(page.getByTestId('current-branch')).toContainText('run/a-shop');
+  });
+
   test('[P1] a refusal keeps what was typed', SKIP, async ({ page }) => {
     const { panel } = await openPush(page, [preview()], [json({ error_code: 'push.failed', message: 'Name already exists' }, 502)]);
     await panel.getByLabel('Repo name').fill('taken');
@@ -151,6 +232,7 @@ test.describe('Push to GitHub', () => {
     await panel.getByRole('button', { name: 'Create a git repo here' }).click();
     await expect(panel.getByLabel('Repo name')).toHaveValue('shop');
     await expect(panel.getByRole('button', { name: 'Push 2 files…' })).toBeVisible();
+    await expect(panel).toBeFocused();
     expect(sent).toEqual([{ init: true }]);
   });
 

@@ -2,7 +2,7 @@
 title: 'Story 6.2: Push to a GitHub repo when I confirm'
 type: 'feature'
 created: '2026-12-29'
-status: 'in-review'
+status: 'done'
 review_loop_iteration: 0
 baseline_commit: '7089d4ce5aba8580af25b5a1c3da54eae261f51b'
 context: ['{project-root}/_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-28.md', '{project-root}/_bmad-output/implementation-artifacts/spec-6-1-review-and-write-files.md', '{project-root}/_bmad-output/implementation-artifacts/spec-1-5b-git-actions.md']
@@ -85,6 +85,20 @@ context: ['{project-root}/_bmad-output/planning-artifacts/sprint-change-proposal
 - Given a push that failed after the commit, when I retry, then there is still one commit and one repo.
 - Given a request from another website, when it posts to the push endpoint, then it is refused.
 
+## Spec Change Log
+
+- 2026-12-29 (review patches; three reviewers):
+  - Retry goes on only if the commit, the remote's address and the GitHub account are the ones confirmed.
+  - An unfinished push can be stopped; its commit stays on the branch.
+  - A repo made by a failed push is reused only for the same name and visibility.
+  - A commit changed by a git hook isn't pushed before the developer has looked.
+  - The confirm holds only while the project's branch and latest commit are the ones shown.
+  - A new repo for a project with commits gets the current branch first, so its main branch is the project's. The run's files still go on a new branch.
+  - A remote with several push addresses is refused; checks look where the push goes, not where a fetch reads.
+  - Timed-out git commands are asked to stop first, so no lock files stay behind (`git_ops.run_git`, all callers).
+  - `gh`'s sign-in is used only when there is one; `ssh://git@github.com` remotes are recognised.
+  - Missing files are listed with the reason, and the commit message is scanned for secrets.
+
 ## Design Notes
 
 `git commit --only -- <paths>` leaves other staged changes staged. New files first need `git add -- <paths>`; if the commit fails, only those are unstaged again.
@@ -101,3 +115,46 @@ For https GitHub remotes, pass `-c credential.helper= -c credential.helper='!gh 
 
 **Manual checks:**
 - Push the teaching assistant to its own private repo from inside the app.
+
+## Suggested Review Order
+
+**Before anything happens**
+
+- Entry point: one push at a time, each step recorded, failures kept.
+  [`push_run.py:622`](../../backend/engine/push_run.py#L622)
+
+- Every check made before the first step.
+  [`push_run.py:484`](../../backend/engine/push_run.py#L484)
+
+- Retry only with exactly what was confirmed.
+  [`push_run.py:585`](../../backend/engine/push_run.py#L585)
+
+**Commit and push**
+
+- Commits exactly the listed files; other staged changes stay.
+  [`push_run.py:356`](../../backend/engine/push_run.py#L356)
+
+- Stops before pushing if a hook changed the commit.
+  [`push_run.py:436`](../../backend/engine/push_run.py#L436)
+
+- Never forces; a new repo gets the main branch first.
+  [`push_run.py:455`](../../backend/engine/push_run.py#L455)
+
+- Uses gh's active account, and only when signed in.
+  [`github_cli.py:118`](../../backend/projects/github_cli.py#L118)
+
+**What you see**
+
+- Files, notes and likely secrets.
+  [`push_run.py:169`](../../backend/engine/push_run.py#L169)
+
+- The form and the confirm.
+  [`PushPanel.tsx:324`](../../frontend/components/run/PushPanel.tsx#L324)
+
+**Supporting**
+
+- A stopped git cleans up its own locks.
+  [`git_ops.py:97`](../../backend/projects/git_ops.py#L97)
+
+- Real git, local repos, a fake gh.
+  [`test_push_run.py:149`](../../backend/tests/engine/test_push_run.py#L149)

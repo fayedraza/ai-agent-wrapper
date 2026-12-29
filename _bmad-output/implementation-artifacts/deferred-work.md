@@ -306,3 +306,6 @@ Findings surfaced incidentally during review that are pre-existing or out of sco
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-1-review-and-write-files.md`
   summary: The list of files written from a run is kept only in Redis, so a run reopened from its saved folder without Redis doesn't show it.
   evidence: The 6.1 spec stores it in Redis; `saved_runs.SavedRun` has no such field. Stories 6.2 and 5.3 read the list.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-push-to-github.md`
+  summary: Several Permission Manager e2e tests (revoke, stale revoke, move to Team) fail now and then when run in parallel.
+  evidence: 1 of 30 repeats failed on 2026-12-29 both with Epic 6 and without it (b004d39). They share one settings file, so the likely cause is two requests reading and writing it at once, which could also lose a real change.

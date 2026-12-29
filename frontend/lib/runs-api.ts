@@ -389,6 +389,9 @@ export interface PushRecord {
   pull_request_url: string | null;
   error: string | null;
   done: boolean;
+  /** Stopped by the developer; its commit stays. */
+  dropped: boolean;
+  earlier: { branch: string | null; repo_url: string | null; pull_request_url: string | null }[];
 }
 
 export interface PushRemote {
@@ -408,6 +411,8 @@ export interface PushPreview {
   running: boolean;
   branch: string | null;
   has_commits: boolean;
+  /** The commit it is at. */
+  head: string | null;
   account: { login: string | null; other_accounts: number; problem: string | null };
   remotes: PushRemote[];
   files: PushFile[];
@@ -422,11 +427,15 @@ export interface PushPreview {
 export type PushRequest =
   | { init: true }
   | { resume: true }
+  | { drop: true }
   | {
       new_repo: string | null;
       private: boolean;
       remote: string | null;
       account: string | null;
+      /** The branch and commit that were shown. */
+      on_branch: string | null;
+      head: string | null;
       branch: string | null;
       message: string;
       files: { path: string; hash: string; push_anyway: boolean }[];

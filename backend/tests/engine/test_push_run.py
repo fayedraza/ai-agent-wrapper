@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from engine import push_run as module
 from engine.apply_files import apply_files, review_files
-from engine.errors import FilesChangedError, PushFailedError, PushRefusedError
+from engine.errors import FilesChangedError, PushFailedError, PushRefusedError, StoreUnavailableError
 from engine.mirror import Mirror
 from engine.models import FileChoice, PushFileChoice, PushRequest
 from engine.push_run import preview_push, push_run
@@ -114,6 +114,7 @@ def ask(redis_client, root: Path, **changes) -> PushRequest:
     preview = preview_push(redis_client, R, root)
     values = {
         "new_repo": preview.suggested_repo, "account": preview.account.login, "message": preview.suggested_message,
+        "on_branch": preview.branch, "head": preview.head,
         "files": [PushFileChoice(path=f.path, hash=f.hash) for f in preview.files if f.ticked],
     }
     return PushRequest(**{**values, **changes})
@@ -179,6 +180,45 @@ def test_other_changes_stay_as_they_were(fake_redis, project) -> None:
     assert git(project, "diff", "--name-only") == "old.txt"
 
 
+@pytest.mark.parametrize("folder", ["", "shop"])
+def test_a_committed_file_the_run_changed(fake_redis, tmp_path, folder) -> None:
+    top = tmp_path / "repo"
+    root = top / folder
+    root.mkdir(parents=True)
+    git(top, "init", "-q")
+    (root / "a.py").write_text("old\n")
+    git(top, "add", "-A")
+    git(top, "commit", "-q", "-m", "start")
+    remote = with_history(top)
+    write_run(fake_redis, root, {"a.py": "new"})
+    (file,) = preview_push(fake_redis, R, root).files
+    assert file.can_push and file.ticked and file.notes == []
+    push_run(fake_redis, R, root, to_origin(fake_redis, root))
+    name = f"{folder}/a.py" if folder else "a.py"
+    assert git(remote, "show", f"run/shop:{name}") == "new" and git(remote, "show", f"main:{name}") == "old"
+
+
+def test_a_public_repo_only_when_asked(fake_redis, project, gh) -> None:
+    push_run(fake_redis, R, project, ask(fake_redis, project, private=False))
+    assert "repo create dana/my-shop --public" in calls(gh)
+
+
+def test_ghs_ssh_setting_is_followed(gh) -> None:
+    assert module.github_cli.clone_url("a/b") == "https://github.com/a/b.git"
+    (gh / "protocol").write_text("ssh")
+    assert module.github_cli.clone_url("a/b") == "git@github.com:a/b.git"
+
+
+def test_the_push_itself_uses_ghs_sign_in(fake_redis, project, monkeypatch) -> None:
+    with_history(project)
+    seen, real = [], module.run_git
+    monkeypatch.setattr(module, "_sign_in", lambda *_a: ["-c", "test.signin=1"])
+    monkeypatch.setattr(module, "run_git", lambda root, *args, **kw: (seen.append(args), real(root, *args, **kw))[1])
+    push_run(fake_redis, R, project, to_origin(fake_redis, project))
+    network = [args for args in seen if "push" in args or "ls-remote" in args]
+    assert len(network) == 2 and all(args[:2] == ("-c", "test.signin=1") for args in network)
+
+
 # --- gh ---------------------------------------------------------------------
 
 
@@ -216,6 +256,125 @@ def test_a_switched_account_is_refused(fake_redis, project, gh) -> None:
 
 
 # --- failures and retries ---------------------------------------------------
+
+
+def test_a_fixed_repo_name_never_goes_to_the_one_made_before(fake_redis, project, gh, monkeypatch) -> None:
+    real = module._run
+
+    def fail(root, *args, **kw):
+        if args[0] == "remote":
+            raise module.GitError("disk trouble")
+        return real(root, *args, **kw)
+
+    monkeypatch.setattr(module, "_run", fail)
+    with pytest.raises(PushFailedError, match="dana/my-shop was created on GitHub"):
+        push_run(fake_redis, R, project, ask(fake_redis, project))
+    monkeypatch.setattr(module, "_run", real)
+    with pytest.raises(PushRefusedError, match="already created as private"):
+        push_run(fake_redis, R, project, ask(fake_redis, project, private=False))
+    done = push_run(fake_redis, R, project, ask(fake_redis, project, new_repo="shop-2")).last
+    assert done.repo_url == "https://github.com/dana/shop-2"
+    assert files_in(gh / "hub/dana/shop-2.git") and git(gh / "hub/dana/my-shop.git", "branch") == ""
+
+
+def test_a_new_repo_for_a_project_with_commits_gets_its_main_branch_too(fake_redis, project, gh) -> None:
+    (project / "old.txt").write_text("old\n")
+    git(project, "add", "old.txt")
+    git(project, "commit", "-q", "-m", "first")
+    push_run(fake_redis, R, project, ask(fake_redis, project, branch="run/shop"))
+    hub = gh / "hub/dana/my-shop.git"
+    assert files_in(hub) == ["old.txt"] and files_in(hub, "run/shop") == ["README.md", "app/a.py", "old.txt"]
+
+
+def _rejected(redis_client, project: Path) -> Path:
+    """A push that committed and was then refused by the remote."""
+    remote = with_history(project)
+    hook = _hook(remote, "pre-receive", "exit 1")
+    with pytest.raises(PushFailedError):
+        push_run(redis_client, R, project, to_origin(redis_client, project))
+    hook.unlink()
+    return remote
+
+
+def test_retry_pushes_only_the_commit_that_was_confirmed(fake_redis, project) -> None:
+    remote = _rejected(fake_redis, project)
+    git(project, "commit", "-q", "--allow-empty", "-m", "private notes")
+    with pytest.raises(PushRefusedError, match="has changed since"):
+        push_run(fake_redis, R, project, PushRequest(resume=True))
+    assert git(remote, "branch", "--list", "run/*") == ""
+
+
+def test_retry_refuses_a_remote_that_moved(fake_redis, project, tmp_path) -> None:
+    _rejected(fake_redis, project)
+    git(project, "remote", "set-url", "origin", str(tmp_path / "elsewhere.git"))
+    with pytest.raises(PushRefusedError, match="same place"):
+        push_run(fake_redis, R, project, PushRequest(resume=True))
+
+
+def test_an_unfinished_push_can_be_stopped(fake_redis, project) -> None:
+    _rejected(fake_redis, project)
+    with pytest.raises(PushRefusedError, match="isn't finished"):
+        push_run(fake_redis, R, project, to_origin(fake_redis, project, branch="run/b"))
+    last = push_run(fake_redis, R, project, PushRequest(drop=True)).last
+    assert last.dropped and last.commit
+    with pytest.raises(PushRefusedError, match="no unfinished push"):
+        push_run(fake_redis, R, project, PushRequest(resume=True))
+    (project / "README.md").write_text("more")
+    done = push_run(fake_redis, R, project, to_origin(fake_redis, project, branch="run/b")).last
+    assert done.done
+
+
+def test_a_second_push_suggests_a_free_branch_and_keeps_the_first(fake_redis, project) -> None:
+    with_history(project)
+    first = preview_push(fake_redis, R, project).suggested_branch
+    push_run(fake_redis, R, project, to_origin(fake_redis, project, branch=first))
+    (project / "README.md").write_text("more")
+    preview = preview_push(fake_redis, R, project)
+    assert preview.suggested_branch == f"{first}-2"
+    done = push_run(fake_redis, R, project, to_origin(fake_redis, project, branch=preview.suggested_branch)).last
+    assert [e.branch for e in done.earlier] == [first]
+
+
+@pytest.mark.parametrize("body", ["echo '# tidy' >> README.md; git add README.md", "echo x > extra.txt; git add extra.txt"])
+def test_a_hook_that_changes_the_commit_stops_the_push_until_you_look(fake_redis, project, body) -> None:
+    remote = with_history(project)
+    _hook(project / ".git", "pre-commit", body)
+    with pytest.raises(PushFailedError, match="git hook changed"):
+        push_run(fake_redis, R, project, to_origin(fake_redis, project))
+    assert git(remote, "branch", "--list", "run/*") == ""
+    assert push_run(fake_redis, R, project, PushRequest(resume=True)).last.done
+
+
+def test_a_commit_whose_record_was_lost_is_found_again(fake_redis, project, monkeypatch) -> None:
+    remote = with_history(project)
+    real = module._Push.did
+
+    def lost(self, step):
+        if step == "commit":
+            raise StoreUnavailableError("gone")
+        real(self, step)
+
+    monkeypatch.setattr(module._Push, "did", lost)
+    with pytest.raises(StoreUnavailableError):
+        push_run(fake_redis, R, project, to_origin(fake_redis, project))
+    monkeypatch.setattr(module._Push, "did", real)
+    record = Mirror(fake_redis).read_push(R)
+    Mirror(fake_redis).write_push(R, record.model_copy(update={"commit": None}))
+    assert preview_push(fake_redis, R, project).last.steps == ["branch", "commit"]
+    assert push_run(fake_redis, R, project, PushRequest(resume=True)).last.done
+    assert "app/a.py" in files_in(remote, "run/shop")
+
+
+def test_a_slow_hook_is_stopped_and_leaves_no_lock(fake_redis, project, monkeypatch) -> None:
+    with_history(project)
+    before = git(project, "status", "--porcelain")
+    monkeypatch.setattr(module, "COMMIT_TIMEOUT", 1)
+    hook = _hook(project / ".git", "pre-commit", "sleep 30")
+    with pytest.raises(PushFailedError, match="git commit took longer"):
+        push_run(fake_redis, R, project, to_origin(fake_redis, project))
+    assert not list((project / ".git").glob("*.lock")) and git(project, "status", "--porcelain") == before
+    hook.unlink()
+    monkeypatch.undo()
 
 
 def _hook(where: Path, name: str, body: str) -> Path:
@@ -288,6 +447,64 @@ def test_a_repo_created_but_not_connected_isnt_created_twice(fake_redis, project
 # --- refusals ---------------------------------------------------------------
 
 
+def test_the_run_itself_must_have_ended(fake_redis, project) -> None:
+    request = ask(fake_redis, project)
+    Mirror(fake_redis).write_run(R, status="executing")
+    assert "hasn't ended" in preview_push(fake_redis, R, project).problem
+    with pytest.raises(PushRefusedError, match="hasn't ended"):
+        push_run(fake_redis, R, project, request)
+
+
+def test_a_branch_switched_after_it_was_shown(fake_redis, project) -> None:
+    with_history(project)
+    request = to_origin(fake_redis, project)
+    git(project, "switch", "-q", "-c", "secret-work")
+    with pytest.raises(PushRefusedError, match="changed since you looked"):
+        push_run(fake_redis, R, project, request)
+
+
+def test_a_secret_in_the_message(fake_redis, project) -> None:
+    with pytest.raises(PushRefusedError, match="commit message may contain a secret"):
+        push_run(fake_redis, R, project, ask(fake_redis, project, message="use ghp_" + "a1B2" * 9))
+
+
+def test_a_remote_with_several_or_other_push_addresses(fake_redis, project, tmp_path) -> None:
+    with_history(project)
+    other = tmp_path / "other.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(other)], check=True)
+    git(project, "push", "-q", str(other), "main:run/shop")
+    git(project, "remote", "set-url", "--push", "origin", str(other))
+    # Checked where it would go, not where a fetch reads.
+    with pytest.raises(PushRefusedError, match="already has a branch"):
+        push_run(fake_redis, R, project, to_origin(fake_redis, project))
+    git(project, "remote", "set-url", "--add", "--push", "origin", str(tmp_path / "origin.git"))
+    with pytest.raises(PushRefusedError, match="several addresses"):
+        push_run(fake_redis, R, project, to_origin(fake_redis, project))
+
+
+def test_branch_names_that_nest(fake_redis, project) -> None:
+    with_history(project)
+    git(project, "branch", "run")
+    with pytest.raises(PushRefusedError, match="branch named run"):
+        push_run(fake_redis, R, project, to_origin(fake_redis, project))
+
+
+def test_a_file_that_is_gone_is_said_so(fake_redis, project) -> None:
+    (project / "README.md").unlink()
+    gone = preview_push(fake_redis, R, project).files[1]
+    assert (gone.path, gone.can_push) == ("README.md", False) and "any more" in gone.notes[0]
+
+
+def test_a_project_in_a_folder_of_a_repo(fake_redis, tmp_path) -> None:
+    top = tmp_path / "mono"
+    (top / "shop").mkdir(parents=True)
+    git(top, "init", "-q")
+    write_run(fake_redis, top / "shop", {"a.py": "x"})
+    remote = with_history(top)
+    done = push_run(fake_redis, R, top / "shop", to_origin(fake_redis, top / "shop")).last
+    assert done.done and files_in(remote, "run/shop") == ["old.txt", "shop/a.py"]
+
+
 def test_no_identity(fake_redis, project, gh) -> None:
     request = ask(fake_redis, project)
     (gh / "gitconfig").write_text("")
@@ -338,6 +555,35 @@ def test_ignored_files_cant_be_pushed(fake_redis, project) -> None:
         push_run(fake_redis, R, project, ask(fake_redis, project, files=[PushFileChoice(path="app/a.py", hash=preview.files[0].hash)]))
 
 
+def test_names_that_often_hold_secrets(fake_redis, tmp_path) -> None:
+    root = tmp_path / "env"
+    root.mkdir()
+    git(root, "init", "-q")
+    write_run(fake_redis, root, {".env": "A=1"})
+    assert preview_push(fake_redis, R, root).files[0].secrets == ["file name that often holds secrets"]
+    with pytest.raises(PushRefusedError, match="Push anyway"):
+        push_run(fake_redis, R, root, ask(fake_redis, root))
+
+
+def test_secrets_in_the_task_or_a_hooks_output_arent_repeated(fake_redis, project) -> None:
+    token = "ghp_" + "a1B2" * 9
+    Mirror(fake_redis).write_run(R, intent=f"Use {token} to build")
+    preview = preview_push(fake_redis, R, project)
+    assert token not in preview.suggested_message and "a1b2a1b2" not in preview.suggested_branch
+    _hook(project / ".git", "pre-commit", f"echo {token} https://user:sekrit@example.com; exit 1")
+    with pytest.raises(PushFailedError) as raised:
+        push_run(fake_redis, R, project, ask(fake_redis, project))
+    shown = f"{raised.value} {preview_push(fake_redis, R, project).last.error}"
+    assert token not in shown and "sekrit" not in shown and "example.com" in shown
+
+
+@pytest.mark.parametrize("name", ["rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG"])
+def test_anything_under_way_is_refused(fake_redis, project, name) -> None:
+    with_history(project)
+    (project / ".git" / name).mkdir()
+    assert "under way" in preview_push(fake_redis, R, project).problem
+
+
 def test_detached_head_and_a_merge_under_way(fake_redis, project) -> None:
     with_history(project)
     request = to_origin(fake_redis, project)
@@ -354,8 +600,9 @@ def test_another_run_executing_here(fake_redis, project) -> None:
     mirror, plan = Mirror(fake_redis), blueprint([agent("x", parent_id=None)])
     mirror.provision_run("b" * 32, "q", plan, "m", None, plan=plan, project_root=str(project.resolve()))
     mirror.write_run("b" * 32, status="executing")
-    with pytest.raises(PushRefusedError, match="Another run"):
-        push_run(fake_redis, R, project, ask(fake_redis, project))
+    for request in (ask(fake_redis, project), PushRequest(init=True)):
+        with pytest.raises(PushRefusedError, match="Another run"):
+            push_run(fake_redis, R, project, request)
 
 
 def test_branches_and_remotes_that_wont_do(fake_redis, project, tmp_path) -> None:
@@ -447,6 +694,15 @@ def test_a_pull_request_is_opened_against_the_branch_it_came_from(fake_redis, pr
     assert preview_push(fake_redis, R, project).remotes[0].private is True
 
 
+def test_a_pull_request_needs_something_to_go_into(fake_redis, project, on_github) -> None:
+    git(project, "switch", "-q", "-c", "local-only")
+    with pytest.raises(PushRefusedError, match="local-only isn't on origin"):
+        push_run(fake_redis, R, project, to_origin(fake_redis, project, pull_request=True))
+    git(on_github, "update-ref", "-d", "refs/heads/main")
+    with pytest.raises(PushRefusedError, match="empty"):
+        push_run(fake_redis, R, project, to_origin(fake_redis, project, pull_request=True))
+
+
 def test_a_failed_pull_request_is_retried_alone_and_hides_tokens(fake_redis, project, gh, on_github) -> None:
     (gh / "pr_fails").touch()
     with pytest.raises(PushFailedError) as raised:
@@ -457,11 +713,34 @@ def test_a_failed_pull_request_is_retried_alone_and_hides_tokens(fake_redis, pro
     assert done.done and done.steps == ["branch", "commit", "push", "pull_request"]
 
 
-def test_github_pushes_use_ghs_sign_in(project, monkeypatch) -> None:
+def test_an_existing_pull_request_is_taken_as_the_one_asked_for(gh) -> None:
+    script = (gh / "bin/gh").read_text().replace(
+        'echo "https://github.com/$4/pull/7" ;;',
+        "echo 'a pull request for branch \"x\" already exists:\nhttps://github.com/dana/shop/pull/3' >&2; exit 1 ;;",
+    )
+    (gh / "bin/gh").write_text(script)
+    url = module.github_cli.create_pull_request("dana/shop", head="x", base="main", title="t" * 400, body="")
+    assert url == "https://github.com/dana/shop/pull/3" and "t" * 251 not in (gh / "calls").read_text()
+
+
+def test_github_pushes_use_ghs_sign_in_only_when_there_is_one(project, gh, monkeypatch) -> None:
     monkeypatch.setattr(module, "_line", lambda *_a: "https://github.com/dana/shop.git")
     assert "credential.helper=!gh auth git-credential" in module._sign_in(project, "origin")
+    (gh / "signed_out").touch()
+    assert module._sign_in(project, "origin") == []
+    (gh / "signed_out").unlink()
     monkeypatch.setattr(module, "_line", lambda *_a: "https://gitlab.com/dana/shop.git")
     assert module._sign_in(project, "origin") == []
+
+
+@pytest.mark.parametrize(
+    "url", ["https://github.com/a/b.git", "https://github.com/a/b", "git@github.com:a/b.git", "ssh://git@github.com/a/b.git"]
+)
+def test_github_addresses(project, url) -> None:
+    git(project, "remote", "add", "x", url)
+    if not url.startswith("https"):  # the tests redirect https
+        assert module._remotes(project)[0].github == "a/b"
+    assert module._GITHUB.fullmatch(module.scrub(url)).group(1) == "a/b"
 
 
 # --- endpoints --------------------------------------------------------------
