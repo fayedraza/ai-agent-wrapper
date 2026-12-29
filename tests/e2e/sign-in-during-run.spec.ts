@@ -33,8 +33,14 @@ const clientNeeds = [
   { name: 'client_secret', description: 'Its client secret, if it has one (leave empty if not)', kind: 'env', optional: true },
 ];
 
-function waiting(setup: Record<string, unknown>) {
-  return view({ main: 'waiting_input' }, 'executing', { main: { setup: { ...base, ...setup } } });
+/** `pause` counts the agent's pauses so far: as in the backend, going on after
+ * values are given ends one pause, so asking again is a new one. */
+function waiting(setup: Record<string, unknown>, pause = 1) {
+  const pauses = Array.from({ length: pause }, (_, i) => [
+    `2026-12-15T10:00:${10 + i * 2}Z`,
+    i === pause - 1 ? null : `2026-12-15T10:00:${11 + i * 2}Z`,
+  ]);
+  return view({ main: 'waiting_input' }, 'executing', { main: { setup: { ...base, ...setup }, pauses } });
 }
 
 const drawer = (page: Page) => page.getByRole('dialog', { name: 'main' });
@@ -117,7 +123,7 @@ test.describe('Signing in during the run', () => {
     ]);
 
     await log.step('Then the sign-in link, with the redirect URL still shown');
-    await live.send(waiting({ kind: 'oauth-client', needs: [], redirect_uri: REDIRECT, sign_in_url: LINK }));
+    await live.send(waiting({ kind: 'oauth-client', needs: [], redirect_uri: REDIRECT, sign_in_url: LINK }, 2));
     await expect(dialog.getByTestId('setup-sign-in')).toHaveText('Sign in to Slack');
     await expect(dialog.getByTestId('setup-redirect-uri').locator('code')).toHaveText(REDIRECT);
     await expect(dialog.locator('input')).toHaveCount(0);
@@ -166,7 +172,10 @@ test.describe('Signing in during the run', () => {
     await expect.poll(() => sent).toEqual([{ server: SERVER, scope: 'run', values: { token: 'ghp-test-value' } }]);
 
     await live.send(
-      waiting({ kind: 'token', title: 'GitHub', needs: tokenNeed, error: 'That token was rejected: the server answered HTTP 401 (check its credentials)' }),
+      waiting(
+        { kind: 'token', title: 'GitHub', needs: tokenNeed, error: 'That token was rejected: the server answered HTTP 401 (check its credentials)' },
+        2,
+      ),
     );
     await expect(dialog.getByTestId('setup-error')).toHaveText(
       'That token was rejected: the server answered HTTP 401 (check its credentials)',

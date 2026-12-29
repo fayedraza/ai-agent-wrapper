@@ -162,12 +162,13 @@ test.describe('Trouble: push or cancel', () => {
     await expect(page.getByRole('dialog', { name: 'Context graph: main' })).toBeVisible();
 
     await live.send(troubled('docs-worker'));
+    // The update has arrived while the panel is still open.
+    await expect(row(page, 'docs-worker').getByTestId('agent-summary')).toHaveText('Needs your decision: two auth libraries');
     await expect(drawer(page)).toHaveCount(0);
     await expect(page.getByRole('dialog', { name: 'Context graph: main' })).toBeVisible();
 
     await page.keyboard.press('Escape');
-    await expect(drawer(page)).toHaveCount(0);
-    await expect(row(page, 'docs-worker').getByTestId('agent-summary')).toHaveText('Needs your decision: two auth libraries');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.getByRole('button', { name: 'Decide on docs-worker' }).click();
     await expect(page.getByRole('dialog', { name: 'docs-worker' })).toBeVisible();
   });
