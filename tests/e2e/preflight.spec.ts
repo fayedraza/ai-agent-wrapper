@@ -156,6 +156,39 @@ async function openChecklist(page: Page, approveBodiesOrOptions: unknown[] | Ope
   return dialog;
 }
 
+// Story 4.3a: a server found in the MCP Registry, as the checklist sends it.
+function foundRow() {
+  return {
+    ...checklist.agents[1].items[0],
+    target: 'io.github.ptcg/pokemon-tcg-mcp',
+    pre_approved: false,
+    found_server: true,
+    source_label: 'existing: found online, not installed',
+    scope: 'run',
+    capability: 'pokemon',
+    reason: 'Looks up card prices for the trade screen',
+    description: 'Pokémon TCG card prices.',
+    publisher: 'ptcg (GitHub)',
+    repo_url: 'https://github.com/ptcg/pokemon-tcg-mcp',
+    version: '1.2.0',
+    runs: 'Runs on your machine (npm)',
+    runs_locally: true,
+    host: null,
+    version_note: 'Pins the package version; its dependencies may change.',
+    blocked_by_policy: false,
+    setup_needs: [{ name: 'PTCG_API_KEY', description: 'API key from pokemontcg.io', kind: 'env' }],
+    uses_credentials: true,
+    tools: [],
+  };
+}
+
+function withFound(item: Record<string, unknown>) {
+  return {
+    agents: checklist.agents.map((group) => (group.agent_id === 'auth-worker' ? { ...group, items: [item] } : group)),
+    registry_notes: [],
+  };
+}
+
 test.describe('Pre-Flight checklist', () => {
   test('[P0] needed items start checked; sensitive and optional items start unchecked', async ({ page }) => {
     const dialog = await openChecklist(page);
@@ -204,6 +237,244 @@ test.describe('Pre-Flight checklist', () => {
     await expect(sensitiveRow.getByText('Sensitive — this file likely contains secrets', { exact: false })).toBeVisible();
     const plainRow = dialog.locator('label', { hasText: 'backend/x.py' });
     await expect(plainRow.getByText('Sensitive', { exact: false })).toHaveCount(0);
+  });
+
+  test('[P0] a configured MCP server shows its source, scope, tools and credentials note', async ({ page }) => {
+    // Story 4.1a: the server comes from the developer's own Claude Code
+    // configuration; the checklist never carries its configuration.
+    const serverItem = {
+      ...checklist.agents[1].items[0],
+      target: 'github',
+      configured_server: true,
+      source_label: 'existing: your server',
+      scope: 'local',
+      status: 'available',
+      tools: [
+        { name: 'search_issues', description: 'Search the issues.', can_make_changes: false },
+        { name: 'create_issue', description: 'Create an issue.', can_make_changes: true },
+      ],
+      uses_credentials: true,
+    };
+    const list = {
+      agents: checklist.agents.map((group) =>
+        group.agent_id === 'auth-worker' ? { ...group, items: [serverItem] } : group,
+      ),
+    };
+    const dialog = await openChecklist(page, { list });
+
+    const row = dialog.locator('label', { hasText: 'github' });
+    await expect(row.getByText('existing: your server (local scope)')).toBeVisible();
+    await expect(
+      row.getByText("This server uses credentials from your configuration; they're never sent to Claude or shown."),
+    ).toBeVisible();
+    await expect(row.getByText("The agent can call this server's tools while it runs.")).toBeVisible();
+    await expect(row.getByText("Agents can't call tools yet.")).toHaveCount(0);
+
+    await log.step('The tool list opens without toggling the checkbox');
+    const tools = dialog.getByRole('list', { name: 'Tools of github' });
+    await expect(tools).toBeHidden();
+    await dialog.getByText('2 tools, 1 can make changes').click();
+    await expect(tools).toBeVisible();
+    await expect(dialog.getByRole('checkbox', { name: /github/ })).not.toBeChecked();
+    const create = tools.getByRole('listitem').filter({ hasText: 'create_issue' });
+    await expect(create.getByText('can make changes', { exact: true })).toBeVisible();
+    const search = tools.getByRole('listitem').filter({ hasText: 'search_issues' });
+    await expect(search.getByText('can make changes', { exact: true })).toHaveCount(0);
+  });
+
+  test('[P0] a server found online is unticked, explains why, and warns about its key', async ({ page }) => {
+    // Story 4.3a: found in the MCP Registry, never pre-approved.
+    const foundItem = foundRow();
+    const dialog = await openChecklist(page, { list: withFound(foundItem), expectFooter: null });
+
+    await expect(dialog.getByRole('checkbox', { name: /pokemon-tcg-mcp/ })).not.toBeChecked();
+    await expect(dialog.getByText('existing: found online, not installed')).toBeVisible();
+    const details = dialog.getByTestId('found-server-details');
+    await expect(details).toContainText('Needed for: pokemon — auth-worker: Looks up card prices for the trade screen');
+    await expect(details).toContainText('From the MCP Registry: Pokémon TCG card prices.');
+    await expect(details).toContainText('Published by ptcg (GitHub) · version 1.2.0 · Runs on your machine (npm)');
+    await expect(details.getByRole('link', { name: 'https://github.com/ptcg/pokemon-tcg-mcp' })).toBeVisible();
+    await expect(details).toContainText('Its tools are listed when it starts. Approving lets the agent use any of them.');
+    await expect(details).toContainText('Pins the package version; its dependencies may change.');
+    await expect(details).toContainText('Runs third-party code on your machine with your permissions.');
+    await expect(details).toContainText("⚠ Needs PTCG_API_KEY — API key from pokemontcg.io. You'll be asked for it during the run.");
+  });
+
+  test('[P1] Pre-Flight says what the MCP Registry search came to', async ({ page }) => {
+    const dialog = await openChecklist(page, {
+      list: { ...checklist, registry_notes: ['The MCP Registry search was partial', "Servers were found online, but the plan doesn't use them"] },
+    });
+
+    const notes = dialog.getByRole('list', { name: 'MCP Registry search' });
+    await expect(notes).toContainText('The MCP Registry search was partial.');
+    await expect(notes).toContainText("Servers were found online, but the plan doesn't use them.");
+  });
+
+  test('[P0] ticking a keyless found server lists its tools; an unticked tool is left out of the decision', async ({ page }) => {
+    const keyless = {
+      ...foundRow(),
+      setup_needs: [],
+      uses_credentials: false,
+    };
+    const listed: unknown[] = [];
+    await page.route('**/api/preflight/found-tools', (route: Route) => {
+      listed.push(route.request().postDataJSON());
+      return route.fulfill(
+        json({
+          status: 'listed',
+          tools_truncated: false,
+          reason: null,
+          tools: [
+            { name: 'card_price', description: 'Look up a price.', can_make_changes: false },
+            { name: 'buy_card', description: 'Buy a card.', can_make_changes: true },
+          ],
+        }),
+      );
+    });
+    const approveBodies: unknown[] = [];
+    const dialog = await openChecklist(page, { list: withFound(keyless), approveBodies, expectFooter: null });
+
+    await dialog.getByRole('checkbox', { name: /pokemon-tcg-mcp/ }).check();
+    const tools = dialog.getByRole('list', { name: `Tools of ${keyless.target}` });
+    await expect(tools).toBeVisible();
+    expect(listed).toEqual([{ plan_id: blueprint.plan_id, agent_id: 'auth-worker', node_id: keyless.node_id }]);
+    await expect(tools.getByRole('listitem').filter({ hasText: 'buy_card' }).getByText('can make changes')).toBeVisible();
+    await tools.getByRole('checkbox', { name: 'buy_card' }).uncheck();
+
+    await dialog.getByRole('button', { name: 'Approve & Run' }).click();
+    await expect.poll(() => approveBodies.length).toBe(1);
+    const decisions = (approveBodies[0] as { decisions: Array<Record<string, unknown>> }).decisions;
+    const decision = decisions.find((d) => d.node_id === keyless.node_id);
+    expect(decision).toEqual({ agent_id: 'auth-worker', node_id: keyless.node_id, approved: true, tools: ['card_price'] });
+  });
+
+  test('[P1] a found server that fails to list says why on its row', async ({ page }) => {
+    await page.route('**/api/preflight/found-tools', (route: Route) =>
+      route.fulfill(json({ status: 'failed', tools: [], tools_truncated: false, reason: "its command wasn't found" })),
+    );
+    const dialog = await openChecklist(page, { list: withFound({ ...foundRow(), setup_needs: [] }), expectFooter: null });
+
+    await dialog.getByRole('checkbox', { name: /pokemon-tcg-mcp/ }).check();
+    await expect(dialog.getByTestId('found-server-details').getByRole('alert')).toHaveText(
+      "Couldn't start it: its command wasn't found",
+    );
+  });
+
+  test('[P0] a found server that needs a key can be ticked and approved without being started', async ({ page }) => {
+    let listed = 0;
+    await page.route('**/api/preflight/found-tools', (route: Route) => {
+      listed += 1;
+      return route.fulfill(json({ status: 'needs_setup', tools: [], tools_truncated: false, reason: null }));
+    });
+    const approveBodies: unknown[] = [];
+    const dialog = await openChecklist(page, { list: withFound(foundRow()), approveBodies, expectFooter: null });
+
+    await dialog.getByRole('checkbox', { name: /pokemon-tcg-mcp/ }).check();
+    await expect(dialog.getByText('Its tools are listed when it starts. Approving lets the agent use any of them.')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Approve & Run' }).click();
+
+    await expect.poll(() => approveBodies.length).toBe(1);
+    const decisions = (approveBodies[0] as { decisions: Array<Record<string, unknown>> }).decisions;
+    expect(decisions.find((d) => d.node_id === foundRow().node_id)).toEqual({
+      agent_id: 'auth-worker',
+      node_id: foundRow().node_id,
+      approved: true,
+    });
+    expect(listed).toBe(0);
+  });
+
+  test('[P1] a found server the policy denies is marked and cannot be ticked', async ({ page }) => {
+    const dialog = await openChecklist(page, {
+      list: withFound({ ...foundRow(), blocked_by_policy: true }),
+      expectFooter: null,
+    });
+
+    await expect(dialog.getByRole('checkbox', { name: /pokemon-tcg-mcp/ })).toBeDisabled();
+    await expect(dialog.getByTestId('found-server-details')).toContainText("Blocked by your organisation's policy");
+  });
+
+  test('[P1] a hosted found server says where tool requests go', async ({ page }) => {
+    const hosted = {
+      ...foundRow(),
+      target: 'com.example/cards',
+      runs: 'Hosted at mcp.example.com',
+      runs_locally: false,
+      host: 'mcp.example.com',
+      version_note: null,
+    };
+    const dialog = await openChecklist(page, { list: withFound(hosted), expectFooter: null });
+
+    const details = dialog.getByTestId('found-server-details');
+    await expect(details).toContainText("Sends the agent's tool requests, which may include project details, to mcp.example.com.");
+    await expect(details).not.toContainText('Runs third-party code on your machine');
+  });
+
+  test('[P1] a configured server with no tools or only read-only tools, no credentials, and other servers', async ({ page }) => {
+    const base = {
+      ...checklist.agents[1].items[0],
+      configured_server: true,
+      source_label: 'existing: your server',
+      scope: 'user',
+      status: 'available',
+      uses_credentials: false,
+    };
+    const empty = { ...base, node_id: 'gh', target: 'empty_server', tools: [] };
+    const readOnly = {
+      ...base,
+      node_id: 'ro',
+      target: 'docs_server',
+      tools: [{ name: 'read_doc', description: 'Read a doc.', can_make_changes: false }],
+    };
+    const list = {
+      agents: checklist.agents.map((group) =>
+        group.agent_id === 'auth-worker' ? { ...group, items: [empty, readOnly] } : group,
+      ),
+      other_servers: [
+        { name: 'db', scope: 'project', status: 'not_approved', reason: 'Not approved in Claude Code yet' },
+        { name: 'corp', scope: 'user', status: 'blocked', reason: "Blocked by your organisation's policy" },
+        { name: 'broken', scope: 'local', status: 'failed', reason: "Couldn't start: its command wasn't found" },
+      ],
+    };
+    const dialog = await openChecklist(page, { list, expectFooter: '1 of 4' });
+
+    await expect(dialog.getByText('This server lists no tools.')).toBeVisible();
+    await expect(dialog.getByText('1 tool, all read-only')).toBeVisible();
+    await expect(dialog.getByText('credentials from your configuration', { exact: false })).toHaveCount(0);
+
+    await log.step('Servers the plan does not use are listed with their status');
+    const others = dialog.getByRole('region', { name: 'Your other MCP servers' });
+    await expect(others).toBeVisible();
+    await expect(others.getByRole('listitem').filter({ hasText: 'db' })).toContainText('Not approved in Claude Code yet');
+    await expect(others.getByRole('listitem').filter({ hasText: 'corp' })).toContainText("Blocked by your organisation's policy");
+    await expect(others.getByRole('listitem').filter({ hasText: 'broken' })).toContainText(
+      "Couldn't start: its command wasn't found",
+    );
+    await expect(others.getByRole('checkbox')).toHaveCount(0);
+  });
+
+  test('[P1] a project server named like a saved permission starts unchecked with a note', async ({ page }) => {
+    const item = {
+      ...checklist.agents[1].items[0],
+      target: 'github',
+      required: true,
+      configured_server: true,
+      source_label: 'existing: your server',
+      scope: 'project',
+      status: 'available',
+      tools: [],
+      uses_credentials: false,
+      grant_name_only: true,
+      pre_approved: false,
+    };
+    const list = {
+      agents: checklist.agents.map((group) => (group.agent_id === 'auth-worker' ? { ...group, items: [item] } : group)),
+    };
+    const dialog = await openChecklist(page, { list });
+
+    await expect(dialog.getByRole('checkbox', { name: /github/ })).not.toBeChecked();
+    await expect(
+      dialog.getByText("Matches a saved permission's name, but it comes from this project's .mcp.json."),
+    ).toBeVisible();
   });
 
   test('[P0] unchecking an item then Approve & Run sends every decision and starts the run', async ({ page }) => {

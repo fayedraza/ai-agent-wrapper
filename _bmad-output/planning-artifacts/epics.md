@@ -544,9 +544,9 @@ So that I can use an existing one instead of building it.
 **Acceptance Criteria:**
 
 **Given** a plan needs a capability none of my servers has
-**When** I have turned on registry search
+**When** registry search is on
 **Then** the official MCP Registry is searched and the latest version of each match is offered
-**And** registry search is off until I turn it on; only short capability keywords are sent, never my intent text, file names or code
+**And** registry search is on by default and I can turn it off in Settings (developer decision, 2026-12-21); only short capability keywords are sent, never my intent text, file names or code
 **And** matches appear in Pre-Flight labeled "existing: found online, not installed", always unticked; each shows its publisher, source repository, how it runs (hosted or installed locally) and the credentials it needs
 
 **Given** I approve one

@@ -351,10 +351,10 @@ Planning uses the MCP servers in the user's Claude Code configuration (the proje
 
 #### FR-29: Public server discovery
 
-With the user's opt-in, planning searches the official MCP Registry for a server with a capability none of the user's own servers has. Added 2026-12-20.
+Unless the user turns it off, planning searches the official MCP Registry for a server with a capability none of the user's own servers has. Added 2026-12-20.
 
 **Consequences (testable):**
-- Registry search is off by default. Only short capability keywords are sent — never the user's intent text, file names or code.
+- Registry search is on by default and can be turned off in Settings (developer decision, 2026-12-21). Only short capability keywords are sent — never the user's intent text, file names or code.
 - Matches appear in the Pre-Flight checklist labeled "existing: found online, not installed", always unticked, with publisher, source repository, how it runs and the credentials it needs.
 - An approved match is used at the exact version shown, for that run only; keeping it is a separate user action.
 - If the registry is unreachable, planning continues without it and says so.

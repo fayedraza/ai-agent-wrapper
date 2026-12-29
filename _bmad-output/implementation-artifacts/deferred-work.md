@@ -267,3 +267,32 @@ Findings surfaced incidentally during review that are pre-existing or out of sco
 - source_spec: `_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-20.md`
   summary: The live DAG canvas card doesn't show an agent's "context gained so far" (Story 3.3 AC); it is shown only on the per-agent context graph (Story 3.4).
   evidence: Found by the Epic 3 audit for the 2026-12-20 change proposal. Minor and not MCP-related; Epic 3 was closed with this left open.
+- source_spec: `_bmad-output/implementation-artifacts/epic-4-context.md`
+  summary: Story 4.1b, agents call the tools of their approved MCP servers: a client-side tool-use loop in the agent call, each approved server started with its agent and stopped when it finishes, fails, is cancelled or pushed past (none left after a restart, NFR-3), a cap of 50 tool calls per agent, a server that fails to start reported while the agent continues without it, credentials never sent to Claude, logged or shown, and tool calls recorded with the run.
+  evidence: Split from Story 4.1 by the developer (2026-12-20) into 4.1a (real servers in planning and Pre-Flight), 4.1b and 4.1c. Decisions already made: any tool of an approved server may be called; cap 50 per agent, after which the agent is told to finish with what it has. From the Claude API reference: the API's MCP connector only reaches remote URL servers, so connect client-side through one MCP client (AD-10); use a manual tool loop (the agent call already streams markers, thinking, live tokens and stop), append each response's full content (thinking blocks included) across tool turns, `tool_choice` auto only (forced tool use is a 400 on Opus 5.5), validate each tool input before running it; Story 3.8's push and answer history must carry full content blocks, not only text. Build right after 4.1a. Tool lists in a plan are a snapshot from planning time; 4.1b must re-list the server's tools when the agent starts and reconcile with what was approved.
+- source_spec: `_bmad-output/implementation-artifacts/epic-4-context.md`
+  summary: Story 4.1c, live tool activity: tool calls appear live on the agent in the task list, and the DAG canvas shows the MCP servers each agent is actually using, labeled existing or custom (FR-13's "servers in use", moved from Story 3.3).
+  evidence: Split from Story 4.1 by the developer (2026-12-20). Depends on 4.1b recording tool calls. Build after 4.1b.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-1a-real-mcp-servers.md`
+  summary: `tests/engine/test_question.py::test_the_stop_on_a_question_endpoint` fails now and then in a full backend run and passes alone and on rerun.
+  evidence: Failed in 2 of 5 full runs on 2026-12-20 while Story 4.1a's tests start real MCP server processes (more load); passed 3/3 alone. Likely a timing-dependent wait; probably also the unidentified one-off seen on the combined Story 3.8 branch.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-1a-real-mcp-servers.md`
+  summary: e2e `permission-manager.spec.ts` "[P0] revoking a grant removes it from the list" fails now and then (the revoked row stays visible for 15 s).
+  evidence: Failed once in the Story 1.5b build and once in the Story 4.1a run (2026-12-20), passing on other full runs; 4.1a doesn't touch the Permission Manager, grant storage or its endpoints. It runs against the real backend, so likely a timing or list-refresh race.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-1b-agents-call-tools.md`
+  summary: The pre-run estimate doesn't account for tool rounds: each round resends the whole conversation (input grows), plus tool definitions and results.
+  evidence: Left out of Story 4.1b by design (developer approved, 2026-12-20). estimate.py still charges 500 tokens and 1.5 s per required MCP node; tool-heavy agents will run over their estimate. Calibrate from recorded runs with tool calls once there are some.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-3a-find-public-servers.md`
+  summary: Story 4.3b, "Keep this server": after a run that used an approved found server, offer to save it to the project's Claude Code config (`.mcp.json` project scope, with `${VAR}` references and an `enabledMcpjsonServers` entry, or local scope in `~/.claude.json` with the given credentials), so future plans see it as "your server".
+  evidence: Split from Story 4.3 by the developer (2026-12-21); same PR as 4.3a. Writes the developer's Claude Code config, so it gets its own review: read-modify-write only the one server entry atomically, preserve every other key, back up first, never write a secret into `.mcp.json`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-3a-find-public-servers.md`
+  summary: Planning docs to update after Story 4.3: registry search is on by default (epics.md and the change proposal say off/opt-in), and missing credentials are asked for mid-run with a Pre-Flight warning (the AC said they block approval).
+  evidence: Developer decisions of 2026-12-21; PR #29 holds the epics text.
+
+## Story 4.3a (find public MCP servers) — deferred
+
+- Agent-initiated discovery is not covered by 4.3a or 4.3b: a running agent can't propose a new server mid-run. Only planning (pass 1's missing capabilities) searches the MCP Registry.
+- The second planning pass's cost (a second Claude call when found servers are offered) isn't included in the plan's estimate or shown in the UI.
+
+- **Sign-in (OAuth) for hosted MCP servers (new story, after 4.4)** — from Story 4.3d, 2026-12-22. Official hosted servers that need a browser sign-in are shown in Pre-Flight with "Needs a <domain> sign-in, which this app can't do yet" and can't be approved. Build the MCP OAuth flow (authorization-server discovery from `WWW-Authenticate`, PKCE, tokens kept in memory or the OS keychain, never in Redis, logs or Claude's context) so they can be used in a run.
