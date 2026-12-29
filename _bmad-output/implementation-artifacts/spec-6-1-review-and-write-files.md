@@ -2,7 +2,7 @@
 title: 'Story 6.1: Review proposed files and write the ones I approve'
 type: 'feature'
 created: '2026-12-28'
-status: 'in-review'
+status: 'done'
 review_loop_iteration: 0
 baseline_commit: 'efb25fa92f6ee0c5f9c4c111c876ca7fdda261e6'
 context: ['{project-root}/_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-28.md', '{project-root}/_bmad-output/implementation-artifacts/spec-1-5b-git-actions.md']
@@ -91,6 +91,18 @@ context: ['{project-root}/_bmad-output/planning-artifacts/sprint-change-proposal
 - Given I reopen the run later, when I open the panel, then it shows what was written before and what has changed since.
 - Given a request from another website, when it posts to the apply endpoint, then it is refused.
 
+## Spec Change Log
+
+- 2026-12-28 (review patches; three reviewers):
+  - A question after a file left open by a tool call, or after a forgotten end line, was dropped. Both now pause the agent.
+  - Undo keeps the replaced file beside the new one until the end, so a full disk can't stop it, and never overwrites an edit made meanwhile.
+  - Paths are checked again before folders are made; a lost answer from Redis leaves no false record; the answer after a write no longer depends on Redis.
+  - More warnings: read-only files, line endings, files that tools run by themselves in any folder, agents given more than fits in one prompt.
+  - Results a resumed run kept from an older run are still guessed.
+  - The panel reads the files again after any failed write, keeps ticks that still apply, and is locked while writing.
+  - Reading the review is refused for a Host that isn't this machine, because diffs show project files.
+  - Deferred: a crash in the middle of writing, and keeping the written-files list in saved runs.
+
 ## Design Notes
 
 A closing fence counts only when the next line is `@@end-file`. A new `@@file:` before that marks the earlier file incomplete.
@@ -107,3 +119,58 @@ A closing fence counts only when the next line is `@@end-file`. A new `@@file:` 
 
 **Manual checks:**
 - Run the teaching-assistant task again in a throwaway folder, write its files, and compare them with the panel.
+
+## Suggested Review Order
+
+**Writing to your project**
+
+- Entry point: re-checks what you reviewed, writes all or nothing, records it.
+  [`apply_files.py:482`](../../backend/engine/apply_files.py#L482)
+
+- Checks each path again just before replacing it.
+  [`apply_files.py:415`](../../backend/engine/apply_files.py#L415)
+
+- Undo never overwrites an edit made meanwhile.
+  [`apply_files.py:429`](../../backend/engine/apply_files.py#L429)
+
+- Which paths are refused, judged as text.
+  [`apply_files.py:77`](../../backend/engine/apply_files.py#L77)
+
+- Walks the path one folder at a time and never follows links.
+  [`apply_files.py:96`](../../backend/engine/apply_files.py#L96)
+
+**What agents write**
+
+- The file format agents are told to use.
+  [`agent_call.py:120`](../../backend/engine/agent_call.py#L120)
+
+- Keeps text inside a file from counting as a question or marker.
+  [`agent_call.py:217`](../../backend/engine/agent_call.py#L217)
+
+- Reads files back; anything without a clear end is incomplete.
+  [`proposed_files.py:60`](../../backend/engine/proposed_files.py#L60)
+
+- Guesses for older runs only.
+  [`proposed_files.py:114`](../../backend/engine/proposed_files.py#L114)
+
+**Review**
+
+- Warnings, and what starts ticked.
+  [`apply_files.py:200`](../../backend/engine/apply_files.py#L200)
+
+- Two versions of one file, and clashing paths.
+  [`apply_files.py:276`](../../backend/engine/apply_files.py#L276)
+
+- The panel: tick, confirm, write.
+  [`FilesPanel.tsx:119`](../../frontend/components/run/FilesPanel.tsx#L119)
+
+**Supporting**
+
+- Only this app's page may write.
+  [`main.py:1056`](../../backend/gateway/main.py#L1056)
+
+- The record Stories 6.2 and 5.3 will read.
+  [`mirror.py:432`](../../backend/engine/mirror.py#L432)
+
+- One test or more per row of the table.
+  [`test_apply_files.py:64`](../../backend/tests/engine/test_apply_files.py#L64)

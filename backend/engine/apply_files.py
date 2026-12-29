@@ -13,7 +13,6 @@ import difflib
 import hashlib
 import logging
 import os
-import re
 import stat
 import threading
 import unicodedata
@@ -24,10 +23,16 @@ from pathlib import Path
 
 import redis
 
-from brain.meta_planner.prompt_limits import MAX_FILE_CHARS
+from brain.meta_planner.prompt_limits import MAX_EMBEDDED_CHARS, MAX_FILE_CHARS
 from brain.meta_planner.secret_files import is_secret_path
 
-from .errors import FileNotAllowedError, FilesChangedError, FilesNotReadyError, FilesWriteFailedError
+from .errors import (
+    FileNotAllowedError,
+    FilesChangedError,
+    FilesNotReadyError,
+    FilesWriteFailedError,
+    StoreUnavailableError,
+)
 from .mirror import Mirror, utc_now
 from .models import (
     TERMINAL_STATUSES,
@@ -35,13 +40,14 @@ from .models import (
     AppliedFileView,
     FileChoice,
     FilesReview,
+    OtherVersion,
     ProposedFileView,
     RunAgentView,
     RunView,
 )
 from .proposed_files import ProposedFile, guess_files, has_files, read_files
 from .saved_runs import OUTPUT_DIR_NAME
-from .secret_scan import SecretScanner
+from .secret_scan import HIDDEN_SECRET, SecretScanner
 
 logger = logging.getLogger(__name__)
 
@@ -49,12 +55,10 @@ logger = logging.getLogger(__name__)
 # Claude Code's configuration, and saved runs.
 PROTECTED_NAMES = frozenset({".git", ".claude", ".mcp.json", OUTPUT_DIR_NAME})
 # Files that tools run by themselves, so worth a look before writing.
-_RUNS_BY_ITSELF = (".github/workflows/", ".vscode/", ".devcontainer/", ".husky/", ".envrc")
+_RUNS_BY_ITSELF = frozenset({".vscode", ".devcontainer", ".husky", ".envrc", ".pre-commit-config.yaml", ".gitlab-ci.yml"})
 MAX_PATH_CHARS = 400
 MAX_DISK_BYTES = 5 * 1024 * 1024
 MAX_DIFF_LINES = 5000
-_HIDDEN_SECRET = re.compile(r"\[hidden: looks like an? [^\]\n]{1,40}\]")
-_DRIVE = re.compile(r"^[A-Za-z]:")
 
 CHANGED_MESSAGE = "Something changed since you reviewed these files, so nothing was written. Review them again."
 
@@ -74,9 +78,9 @@ def path_problem(path: str) -> str | None:
     """Why a proposed path is refused, judged as text; None if it is fine."""
     if not path:
         return "It has no path."
-    if len(path) > MAX_PATH_CHARS or not path.isprintable() or "\\" in path:
+    if len(path) > MAX_PATH_CHARS or not path.isprintable() or "\\" in path or ":" in path:
         return "The path isn't valid."
-    if path.startswith(("/", "~")) or _DRIVE.match(path):
+    if path.startswith(("/", "~")):
         return "The path is outside the project."
     parts = path.split("/")
     if ".." in parts:
@@ -112,7 +116,7 @@ def _look(root: Path, path: str) -> tuple[bytes | None, str | None]:
         with os.fdopen(fd, "rb") as fh:
             data = fh.read(MAX_DISK_BYTES + 1)
     except OSError as exc:
-        return None, f"The file there can't be read: {exc.strerror or exc}."
+        return None, f"This path can't be used: {exc.strerror or exc}."
     if len(data) > MAX_DISK_BYTES:
         return data, "The file there is too large to replace from here."
     return data, None
@@ -132,11 +136,20 @@ def _text(data: bytes) -> str | None:
 
 
 def _to_bytes(content: str, disk: str | None) -> bytes:
-    """What would be written: a file that uses Windows line endings keeps
-    them, so a small change stays small."""
-    if disk is not None and "\r\n" in disk and "\r\n" not in content:
-        content = content.replace("\n", "\r\n")
+    """What would be written: a file that uses Windows line endings
+    throughout, or starts with a byte-order mark, keeps them, so a small
+    change stays small."""
+    if disk is not None:
+        if "\r\n" in disk and disk.count("\r\n") == disk.count("\n") and "\r\n" not in content:
+            content = content.replace("\n", "\r\n")
+        if disk.startswith("\ufeff") and not content.startswith("\ufeff"):
+            content = "\ufeff" + content
     return content.encode("utf-8", errors="surrogatepass")
+
+
+def _runs_by_itself(path: str) -> bool:
+    key = _key(path)
+    return "/.github/workflows/" in f"/{key}" or not _RUNS_BY_ITSELF.isdisjoint(key.split("/"))
 
 
 # --- review --------------------------------------------------------------
@@ -149,10 +162,32 @@ class _Item:
 
 
 def _proposals(run: RunView) -> list[tuple[RunAgentView, ProposedFile]]:
-    replies = [(agent, agent.result or "") for agent in run.agents]
-    # Guess only for runs whose agents were never told about the format.
-    read = read_files if any(has_files(text) for _, text in replies) else guess_files
-    return [(agent, file) for agent, text in replies for file in read(text)]
+    replies = [(agent, agent.result or "", has_files(agent.result or "")) for agent in run.agents]
+    # Guess only for agents that were never told about the format: those of
+    # an older run, and results a resumed run kept from one.
+    older = not any(formatted for _, _, formatted in replies)
+    return [
+        (agent, file)
+        for agent, text, formatted in replies
+        for file in (guess_files(text) if not formatted and (older or agent.kept_from) else read_files(text))
+    ]
+
+
+def _crowded(run: RunView, root: Path) -> set[str]:
+    """Agents given so much that some files may have been cut from their
+    prompt (`agent_call.build_user_message` stops at a total size)."""
+    results = {agent.agent_id: len(agent.result or "") for agent in run.agents}
+    crowded: set[str] = set()
+    for agent in run.agents:
+        size = sum(results.get(dep, 0) for dep in agent.depends_on)
+        for path in agent.file_fingerprints or {}:
+            try:
+                size += min((root / path).stat().st_size, MAX_FILE_CHARS)
+            except (OSError, ValueError):
+                continue
+        if size > MAX_EMBEDDED_CHARS:
+            crowded.add(agent.agent_id)
+    return crowded
 
 
 def _diff(path: str, before: str, after: str) -> str | None:
@@ -162,7 +197,7 @@ def _diff(path: str, before: str, after: str) -> str | None:
     return "\n".join(difflib.unified_diff(old, new, f"a/{path}", f"b/{path}", lineterm=""))
 
 
-def _item(agent: RunAgentView, file: ProposedFile, root: Path) -> _Item:
+def _item(agent: RunAgentView, file: ProposedFile, root: Path, *, crowded: bool, compare: bool) -> _Item:
     notes: list[str] = []
     refused = path_problem(file.path)
     disk, blocked = (None, None) if refused else _look(root, file.path)
@@ -177,7 +212,7 @@ def _item(agent: RunAgentView, file: ProposedFile, root: Path) -> _Item:
         state, notes = "refused", [refused]
     elif not file.complete:
         state = "incomplete"
-        notes.append("The agent's reply ended before this file was complete.")
+        notes.append("The agent's reply has no clear end for this file, so it may be incomplete.")
     elif disk is not None and (disk == data or disk.rstrip(b"\r\n") == data.rstrip(b"\r\n")):
         state = "same"
         notes.append("Already in the project.")
@@ -186,11 +221,18 @@ def _item(agent: RunAgentView, file: ProposedFile, root: Path) -> _Item:
     can_apply = state in ("new", "changed")
 
     if can_apply:
-        if _HIDDEN_SECRET.search(file.content):
+        if HIDDEN_SECRET.search(file.content):
             can_apply = False
             notes.append("A secret was hidden in this file when the run was saved, so it isn't the original.")
         if before is not None:
-            diff = _diff(file.path, before, file.content)
+            written = data.decode("utf-8", errors="surrogatepass")
+            diff = _diff(file.path, before, written) if compare else None
+            if before.splitlines() == written.splitlines():
+                notes.append("Only the line endings differ.")
+            elif "\r\n" in before and "\r\n" not in written:
+                notes.append("This changes the file's line endings.")
+            if not os.access(root / file.path, os.W_OK):
+                notes.append("The file there is read-only.")
             read = agent.file_fingerprints or {}
             if file.path not in read:
                 notes.append("The agent didn't read the file that's there, so its version may lose content.")
@@ -198,6 +240,8 @@ def _item(agent: RunAgentView, file: ProposedFile, root: Path) -> _Item:
                 notes.append("The file changed since the agent read it.")
             if len(before) > MAX_FILE_CHARS:
                 notes.append("The agent saw only the start of the file that's there, so its version may lose content.")
+            elif crowded and file.path in read:
+                notes.append("The agent was given a lot to read and may not have seen all of the file that's there.")
         elif (agent.file_fingerprints or {}).get(file.path) is not None:
             notes.append("The agent read this file, but it's gone now.")
         if file.guessed:
@@ -209,7 +253,7 @@ def _item(agent: RunAgentView, file: ProposedFile, root: Path) -> _Item:
             notes.append(f"It may contain a secret: {', '.join(kinds)}.")
         if is_secret_path(file.path):
             notes.append("Files with this name often hold secrets.")
-        if _key(file.path).startswith(_RUNS_BY_ITSELF):
+        if _runs_by_itself(file.path):
             notes.append("Other tools can run this file by themselves.")
     return _Item(
         ProposedFileView(
@@ -229,21 +273,28 @@ def _item(agent: RunAgentView, file: ProposedFile, root: Path) -> _Item:
     )
 
 
-def _items(run: RunView, root: Path) -> list[_Item]:
-    items = [_item(agent, file, root) for agent, file in _proposals(run)]
+def _items(run: RunView, root: Path, *, compare: bool = True) -> list[_Item]:
+    """Every proposed file; without `compare`, no diffs are made."""
+    crowded = _crowded(run, root)
+    items = [
+        _item(agent, file, root, crowded=agent.agent_id in crowded, compare=compare) for agent, file in _proposals(run)
+    ]
     by_path: dict[str, list[ProposedFileView]] = {}
     for item in items:
         by_path.setdefault(_key(item.view.path), []).append(item.view)
     for views in by_path.values():
         for view in views:
-            view.also_from = [other.agent_id for other in views if other is not view]
+            view.also_from = [OtherVersion(agent_id=o.agent_id, path=o.path) for o in views if o is not view]
             if view.also_from:
                 view.ticked = False
     # A path that is a file here and a folder there can't start ticked either.
     for view in (item.view for item in items):
-        if view.ticked and any(parent in by_path for parent in _parents(view.path)):
-            view.ticked = False
-            view.notes.append("Another proposed file has the name of one of its folders.")
+        for parent in (p for p in _parents(view.path) if p in by_path):
+            for clashing, other in ((view, by_path[parent][0]), *((v, view) for v in by_path[parent])):
+                clashing.ticked = False
+                note = f"Can't be written together with {other.path}: one is a folder of the other."
+                if note not in clashing.notes:
+                    clashing.notes.append(note)
     # In the order given, with the versions of one path together.
     order = {key: index for index, key in enumerate(by_path)}
     return sorted(items, key=lambda item: order[_key(item.view.path)])
@@ -272,12 +323,14 @@ def _applied_view(root: Path, file: AppliedFile) -> AppliedFileView:
 
 def review_files(client: redis.Redis, run_id: str, project_root: Path) -> FilesReview:
     """What the run proposes, compared with the project now. Writes nothing."""
-    root = project_root.resolve()
-    run = _ended_run(client, run_id)
+    return _review(_ended_run(client, run_id), project_root.resolve(), Mirror(client).read_applied(run_id))
+
+
+def _review(run: RunView, root: Path, applied: list[AppliedFile]) -> FilesReview:
     return FilesReview(
         project_root=str(root),
         files=[item.view for item in _items(run, root)],
-        applied=[_applied_view(root, file) for file in Mirror(client).read_applied(run_id)],
+        applied=[_applied_view(root, file) for file in applied],
     )
 
 
@@ -306,8 +359,9 @@ class _Writer:
     root: Path
     folders: list[Path] = field(default_factory=list)
     temporary: list[Path] = field(default_factory=list)
-    # Each replaced path, with what was there: None for a new file.
-    written: list[tuple[str, bytes | None, int | None]] = field(default_factory=list)
+    # Each written path, the hash of what was written, and the file that was
+    # there, kept beside it under another name: None for a new file.
+    written: list[tuple[str, str, Path | None]] = field(default_factory=list)
 
     def _make_folders(self, target: Path) -> None:
         missing = []
@@ -319,9 +373,13 @@ class _Writer:
             folder.mkdir()
             self.folders.append(folder)
 
-    def stage(self, target: Path, data: bytes, mode: int | None) -> Path:
+    def _temporary(self, target: Path) -> Path:
         temporary = target.with_name(f".{uuid.uuid4().hex}.tmp")
         self.temporary.append(temporary)
+        return temporary
+
+    def _stage(self, target: Path, data: bytes, mode: int | None) -> Path:
+        temporary = self._temporary(target)
         # "x" never follows or overwrites anything already there.
         with temporary.open("xb") as fh:
             fh.write(data)
@@ -331,31 +389,58 @@ class _Writer:
             os.chmod(temporary, mode)
         return temporary
 
+    def _keep(self, target: Path, data: bytes, mode: int) -> Path:
+        """Keep the file that is about to be replaced. A second name for it
+        costs no disk space, so a full disk can't stop it being put back."""
+        kept = self._temporary(target)
+        try:
+            os.link(target, kept, follow_symlinks=False)
+        except (OSError, NotImplementedError):
+            self.temporary.remove(kept)
+            return self._stage(target, data, mode)
+        return kept
+
+    def _check(self, item: _Item) -> tuple[bytes, int] | None:
+        """What is there now, if it is still what was reviewed."""
+        disk, problem = _look(self.root, item.view.path)
+        if problem is not None or (None if disk is None else _hash(disk)) != item.view.disk_hash:
+            raise FilesChangedError(CHANGED_MESSAGE)
+        if disk is None:
+            return None
+        try:
+            return disk, stat.S_IMODE(os.lstat(self.root / item.view.path).st_mode)
+        except FileNotFoundError:
+            raise FilesChangedError(CHANGED_MESSAGE) from None
+
     def write(self, files: list[_Item]) -> None:
-        staged: list[tuple[_Item, Path, Path, int | None]] = []
+        staged: list[tuple[_Item, Path, Path]] = []
         for item in files:
             target = self.root / item.view.path
+            there = self._check(item)
             self._make_folders(target)
-            mode = stat.S_IMODE(os.lstat(target).st_mode) if item.view.disk_hash is not None else None
-            staged.append((item, target, self.stage(target, item.data, mode), mode))
-        for item, target, temporary, mode in staged:
+            staged.append((item, target, self._stage(target, item.data, there[1] if there else None)))
+        for item, target, temporary in staged:
             # Again, right before it is replaced.
-            disk, problem = _look(self.root, item.view.path)
-            if problem is not None or (None if disk is None else _hash(disk)) != item.view.disk_hash:
-                raise FilesChangedError(CHANGED_MESSAGE)
+            there = self._check(item)
+            kept = self._keep(target, *there) if there else None
             os.replace(temporary, target)
-            self.written.append((item.view.path, disk, mode))
+            self.written.append((item.view.path, _hash(item.data), kept))
 
     def put_back(self) -> list[str]:
         """Undo every write; returns the paths that couldn't be put back."""
         failed: list[str] = []
-        for path, before, mode in reversed(self.written):
+        for path, written, kept in reversed(self.written):
             target = self.root / path
+            disk, problem = _look(self.root, path)
+            if problem is not None or disk is None or _hash(disk) != written:
+                # Someone changed it meanwhile: theirs stays.
+                failed.append(path)
+                continue
             try:
-                if before is None:
-                    target.unlink(missing_ok=True)
+                if kept is None:
+                    target.unlink()
                 else:
-                    os.replace(self.stage(target, before, mode), target)
+                    os.replace(kept, target)
             except OSError:
                 logger.exception("could not put back %s", path)
                 failed.append(path)
@@ -407,9 +492,10 @@ def apply_files(
     mirror = Mirror(client)
     with _apply_lock:
         run = _ended_run(client, run_id)
-        chosen = _chosen(_items(run, root), choices)
+        chosen = _chosen(_items(run, root, compare=False), choices)
         at = now()
-        applied = {_key(file.path): file for file in mirror.read_applied(run_id)}
+        previous = mirror.read_applied(run_id)
+        applied = {_key(file.path): file for file in previous}
         for item in chosen:
             view = item.view
             earlier = applied.get(_key(view.path))
@@ -427,9 +513,15 @@ def apply_files(
             mirror.write_applied(run_id, list(applied.values()))
         except BaseException as exc:
             failed = writer.put_back()
+            if isinstance(exc, StoreUnavailableError):
+                # It may have been stored though the answer was lost.
+                try:
+                    mirror.write_applied(run_id, previous)
+                except StoreUnavailableError:
+                    logger.warning("could not restore the list of files written from run %s", run_id)
             if failed:
                 raise FilesWriteFailedError(
-                    f"Writing the files failed, and these couldn't be put back: {', '.join(failed)}. Check them by hand."
+                    f"Writing the files failed, and these weren't put back: {', '.join(failed)}. Check them by hand."
                 ) from exc
             if isinstance(exc, OSError):
                 raise FilesWriteFailedError(
@@ -437,4 +529,5 @@ def apply_files(
                 ) from exc
             raise
         writer.clean()
-    return review_files(client, run_id, root)
+    # From what is known now: the files are written, whatever Redis does next.
+    return _review(run, root, list(applied.values()))

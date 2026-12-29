@@ -16,14 +16,21 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .agent_call import FILE_CUT, FILE_END, FILE_START, _FENCE, _Fences
+from .agent_call import FILE_CUT, FILE_END, FILE_START, _FENCE, _Fences, closes_fence
 
 _HEADING = re.compile(r"^#{1,6}\s+\S")
 _CODE_SPAN = re.compile(r"`([^`]+)`")
 # A file name with an extension, or a dotfile, with folders or not.
 _PATH = re.compile(r"(?:[\w.@+-]+/)*(?:[\w@+-][\w.@+-]*\.[A-Za-z0-9]{1,10}|\.[A-Za-z][\w.-]*|Dockerfile|Makefile)")
 # Blocks that show a command, a change or output rather than a file.
-_NOT_A_FILE = frozenset({"bash", "sh", "shell", "zsh", "console", "diff", "patch", "text", "txt"})
+_SHELL = frozenset({"bash", "sh", "shell", "zsh"})
+_NOT_A_FILE = _SHELL | {"console", "diff", "patch", "text", "txt"}
+
+
+def _is_file_block(path: str, language: str) -> bool:
+    if language in _SHELL:
+        return path.endswith((".sh", ".bash", ".zsh"))
+    return language not in _NOT_A_FILE or path.endswith((f".{language}", ".txt"))
 
 
 @dataclass(frozen=True)
@@ -37,16 +44,6 @@ class ProposedFile:
 def _clean_path(raw: str) -> str:
     path = raw.strip().strip("`").strip()
     return path[2:] if path.startswith("./") else path
-
-
-def _closes(line: str, opening: str) -> bool:
-    match = _FENCE.match(line)
-    return (
-        match is not None
-        and match.group(1)[0] == opening[0]
-        and len(match.group(1)) >= len(opening)
-        and not line[match.end() :].strip()
-    )
 
 
 def _next_written(lines: list[str], index: int) -> int:
@@ -71,7 +68,7 @@ def _read_file(path: str, lines: list[str], start: int) -> tuple[ProposedFile, i
             return ProposedFile(path, _content(lines[body:i]), complete=False), i + 1
         if FILE_START.match(line):
             return ProposedFile(path, _content(lines[body:i]), complete=False), i
-        if fence and i > first and _closes(line, fence.group(1)):
+        if fence and i > first and closes_fence(line, fence.group(1)):
             end = _next_written(lines, i + 1)
             if end < len(lines) and FILE_END.match(lines[end]):
                 return ProposedFile(path, _content(lines[body:i])), end + 1
@@ -127,10 +124,10 @@ def guess_files(text: str) -> list[ProposedFile]:
                 path = _heading_path(lines[i])
             i += 1
             continue
-        end = next((j for j in range(i + 1, len(lines)) if _closes(lines[j], opening.group(1))), None)
+        end = next((j for j in range(i + 1, len(lines)) if closes_fence(lines[j], opening.group(1))), None)
         language = lines[i][opening.end() :].strip().lower()
         if path is not None:
-            if language not in _NOT_A_FILE or path.endswith((f".{language}", ".txt")):
+            if _is_file_block(path, language):
                 body = lines[i + 1 : end]
                 found[path] = ProposedFile(path, _content(body), complete=end is not None, guessed=True)
             # Only the first block under a heading.

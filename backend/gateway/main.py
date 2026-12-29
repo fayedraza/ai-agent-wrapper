@@ -1069,6 +1069,13 @@ def from_this_app(request: Request) -> None:
         raise RequestRefusedError(403, "Only this app can do that.")
 
 
+def to_this_machine(request: Request) -> None:
+    """Story 6.1: for a read that returns the project's own file contents:
+    403 for a Host that isn't this machine (DNS rebinding)."""
+    if not _LOCAL_HOST.fullmatch(request.headers.get("host", "").lower()):
+        raise RequestRefusedError(403, "Only this app can do that.")
+
+
 @app.exception_handler(RequestRefusedError)
 async def handle_request_refused(request: Request, exc: RequestRefusedError) -> JSONResponse:
     code = "request.not_json" if exc.status_code == 415 else "request.forbidden"
@@ -1127,7 +1134,7 @@ def create_save(
     return SaveResponse(folder=save_run(redis_client, run_id, project_root, hide_secrets=payload.hide_secrets))
 
 
-@app.get("/api/runs/{run_id}/files", response_model=FilesReview)
+@app.get("/api/runs/{run_id}/files", response_model=FilesReview, dependencies=[Depends(to_this_machine)])
 def read_files_review(run_id: str = Depends(open_run), redis_client: redis.Redis = Depends(get_redis)) -> FilesReview:
     """Story 6.1: the files the run proposes, compared with its project now."""
     return review_files(redis_client, run_id, run_project(redis_client, run_id))

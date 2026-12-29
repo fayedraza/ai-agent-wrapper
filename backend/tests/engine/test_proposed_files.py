@@ -86,6 +86,24 @@ def test_a_question_after_a_file_with_uneven_fences_still_pauses() -> None:
     assert markers.question == "Which one?"
 
 
+def test_a_forgotten_end_line_doesnt_swallow_a_question() -> None:
+    text = "@@file: a.py\n````\nx\n````\n\n@@question: Which?"
+    _, markers = _markers(text)
+    assert markers.question == "Which?"
+    (file,) = read_files(strip_markers(text))
+    assert not file.complete
+
+
+def test_a_file_left_open_when_a_tool_is_used_doesnt_swallow_a_question() -> None:
+    seen: list[str] = []
+    markers = NodeMarkers({"n1"}, seen.append)
+    markers.feed("@@file: a.py\n```\nx = 1\n")
+    markers.end_block()
+    markers.end_round()
+    markers.feed("Hm.\n@@node: n1\n@@question: Which db?\n")
+    assert seen == ["n1"] and markers.question == "Which db?"
+
+
 def test_a_reply_cut_inside_a_file_never_joins_its_halves() -> None:
     kept = "Intro\n\n@@file: a.py\n```\nx = 1\ny ="
     joined = join_text(kept, " 2\n```\n@@end-file\nmore")
@@ -119,12 +137,13 @@ def test_guesses_the_first_block_under_a_heading_with_one_path() -> None:
         "## Step 1: Install\n```bash\nmake\n```\n"
         "### `a.py` and `b.py`\n```python\nz\n```\n"
         "### `config.yaml`\n```bash\ncp a b\n```\n"
-        "### `run.sh`\n```sh\necho\n```\n"
+        "### `run.sh`\n```bash\necho\n```\n### `Dockerfile`\n```dockerfile\nFROM x\n```\n"
     )
     assert not has_files(text)
     files = guess_files(text)
     assert [(f.path, f.content) for f in files] == [
         ("pyproject.toml", "a = 1\n"), ("src/x.py", "x\n"), ("run.sh", "echo\n"),
+        ("Dockerfile", "FROM x\n"),
     ]
     assert all(f.guessed and f.complete for f in files)
 

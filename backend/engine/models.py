@@ -105,6 +105,12 @@ class AppliedFile(BaseModel):
     at: str
 
 
+class OtherVersion(BaseModel):
+    agent_id: str
+    # Usually the same; on a Mac, `App.py` and `app.py` are one file too.
+    path: str
+
+
 class ProposedFileView(BaseModel):
     """One file an agent proposes, compared with the project now."""
 
@@ -118,8 +124,8 @@ class ProposedFileView(BaseModel):
     ticked: bool
     # Why it can't be applied or starts unticked, in plain words.
     notes: list[str] = []
-    # Other agents that propose the same path: only one can be applied.
-    also_from: list[str] = []
+    # Other proposals for the same file: only one can be applied.
+    also_from: list[OtherVersion] = []
     content: str
     # Unified diff against the file on disk, for `changed`; None when the
     # files are too long to compare.

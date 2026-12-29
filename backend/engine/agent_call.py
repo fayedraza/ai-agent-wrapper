@@ -131,7 +131,8 @@ put nothing between the closing fence and `@@end-file`. Use this form only \
 for files that belong in the project, one block per file, each file once, \
 and only for files your responsibility covers; show commands, sample output \
 and excerpts as ordinary code blocks. If you were shown only part of an \
-existing file, don't propose a new version of it: describe the change.
+existing file, don't propose a new version of it: describe the change. \
+Never stop, ask or call a tool in the middle of a file.
 
 If the user message lists your context nodes, report your progress through \
 them: each time you start working from one, write a line of its own, \
@@ -202,14 +203,30 @@ FILE_END = re.compile(r"^@@end-file\s*$")
 FILE_CUT = "@@file-cut"
 
 
+def closes_fence(line: str, opening: str) -> bool:
+    """Whether a line closes a code block opened with `opening`."""
+    match = _FENCE.match(line)
+    return (
+        match is not None
+        and match.group(1)[0] == opening[0]
+        and len(match.group(1)) >= len(opening)
+        and not line[match.end() :].strip()
+    )
+
+
 class _Fences:
     """Whether the lines seen so far leave us inside a fenced code block or
     a proposed file. Fences inside a file don't count: only its end line
-    ends it."""
+    ends it, or a question or trouble line right after its closing fence,
+    when the agent forgot the end line."""
 
     def __init__(self) -> None:
         self._open: str | None = None
         self.in_file = False
+        # The fence the current file's content opened with, and whether the
+        # last line written closed it.
+        self._file_fence: str | None = None
+        self._file_closed = False
 
     @property
     def in_code(self) -> bool:
@@ -217,26 +234,38 @@ class _Fences:
 
     def leave_file(self) -> None:
         self.in_file = False
-        self._open = None
+        self._open = self._file_fence = None
+        self._file_closed = False
+
+    def _file_line(self, line: str) -> bool:
+        if FILE_END.match(line) or line == FILE_CUT:
+            self.leave_file()
+            return True
+        if self._file_closed and _pauses(line):
+            self.leave_file()
+            return False
+        match = _FENCE.match(line)
+        if self._file_fence is None:
+            self._file_fence = match.group(1) if match else None
+        elif line.strip():
+            self._file_closed = closes_fence(line, self._file_fence)
+        return True
 
     def inside_after(self, line: str) -> bool:
         """Take in `line`; True if it is part of a code block (fences
         included) or a proposed file (its start and end lines included)."""
         if self.in_file:
-            if FILE_END.match(line) or line == FILE_CUT:
-                self.leave_file()
-            return True
+            return self._file_line(line)
         if self._open is None and FILE_START.match(line):
             self.in_file = True
             return True
-        match = _FENCE.match(line)
         if self._open is None:
+            match = _FENCE.match(line)
             if match is None:
                 return False
             self._open = match.group(1)
             return True
-        closes = match is not None and match.group(1)[0] == self._open[0] and len(match.group(1)) >= len(self._open)
-        if closes and not line[match.end() :].strip():
+        if closes_fence(line, self._open):
             self._open = None
         return True
 
@@ -349,6 +378,12 @@ class NodeMarkers:
         *lines, self._buffer = self._buffer.split("\n")
         for line in lines:
             self._line(line)
+
+    def end_round(self) -> None:
+        """The reply stopped to use a tool: a file it left open ends there,
+        as `join_text` marks it, so later lines are read as usual."""
+        if self._fences.in_file:
+            self._fences.leave_file()
 
     def end_block(self) -> None:
         """A content block ended: its last line is complete."""
@@ -1065,6 +1100,7 @@ class _Call:
                     assistant = {"role": "assistant", "content": [_block_param(b) for b in response.content]}
                     round_text = _text_of(response, prefix=self.prefix_now)
                     self.text = join_text(self.text, round_text)
+                    self.markers.end_round()
                     round_input, round_output = _usage_of(response)
                     self.base = (self.base[0] + round_input, self.base[1] + round_output)
                     results = await box.run(uses)

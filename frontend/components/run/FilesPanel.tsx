@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { isAbortError } from "@/lib/api-fetch";
-import { FilesChangedError, reviewFiles, writeFiles, type FilesReview, type ProposedFile } from "@/lib/runs-api";
+import { reviewFiles, writeFiles, type FilesReview, type ProposedFile } from "@/lib/runs-api";
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "./buttons";
 
 const FOCUS =
@@ -19,7 +19,7 @@ const STATE_LABELS: Record<ProposedFile["state"], string> = {
 
 const SINCE_LABELS = { unchanged: "written", changed: "written, then changed", missing: "written, but gone now" };
 
-const keyOf = (file: ProposedFile) => `${file.agent_id}\n${file.path}`;
+const keyOf = (file: { agent_id: string; path: string }) => `${file.agent_id}\n${file.path}`;
 
 const count = (n: number) => (n === 1 ? "1 file" : `${n} files`);
 
@@ -45,7 +45,17 @@ function Diff({ text }: { text: string }) {
   );
 }
 
-function FileRow({ file, ticked, onTick }: { file: ProposedFile; ticked: boolean; onTick: (on: boolean) => void }) {
+interface FileRowProps {
+  file: ProposedFile;
+  ticked: boolean;
+  /** While files are being written, nothing can be changed. */
+  locked: boolean;
+  onTick: (on: boolean) => void;
+}
+
+function FileRow({ file, ticked, locked, onTick }: FileRowProps) {
+  // Long files are drawn only once they are opened.
+  const [shown, setShown] = useState(false);
   const name = `${file.path} from ${file.agent_id}`;
   return (
     <li className="border-t border-black/10 py-space-2 first:border-t-0 dark:border-white/10">
@@ -54,7 +64,7 @@ function FileRow({ file, ticked, onTick }: { file: ProposedFile; ticked: boolean
           type="checkbox"
           aria-label={`Write ${name}`}
           checked={ticked}
-          disabled={!file.can_apply}
+          disabled={!file.can_apply || locked}
           onChange={(event) => onTick(event.target.checked)}
           className={`mt-[2px] h-[16px] w-[16px] flex-shrink-0 accent-accent ${FOCUS}`}
         />
@@ -67,14 +77,20 @@ function FileRow({ file, ticked, onTick }: { file: ProposedFile; ticked: boolean
       </label>
       <div className="ml-[24px]">
         {file.also_from.length > 0 && (
-          <p className="mt-space-1">Also proposed by {file.also_from.join(", ")}. Choose one.</p>
+          <p className="mt-space-1">
+            Also proposed by{" "}
+            {file.also_from
+              .map((other) => (other.path === file.path ? other.agent_id : `${other.agent_id} as ${other.path}`))
+              .join(", ")}
+            . Choose one.
+          </p>
         )}
         {file.notes.map((note) => (
           <p key={note} className="mt-space-1 break-words">
             {note}
           </p>
         ))}
-        <details className="mt-space-1">
+        <details className="mt-space-1" onToggle={(event) => setShown(event.currentTarget.open)}>
           <summary className={`cursor-pointer ${FOCUS}`}>
             {file.diff !== null ? "Show changes" : "Show content"}
             <span className="sr-only"> of {name}</span>
@@ -87,7 +103,7 @@ function FileRow({ file, ticked, onTick }: { file: ProposedFile; ticked: boolean
             aria-label={`${file.diff !== null ? "Changes to" : "Content of"} ${name}`}
             className={`mt-space-1 max-h-[360px] overflow-auto rounded-sm border border-black/10 p-space-2 font-mono text-label dark:border-white/10 ${FOCUS}`}
           >
-            {file.diff !== null ? <Diff text={file.diff} /> : file.content || "(empty file)"}
+            {shown && (file.diff ? <Diff text={file.diff} /> : file.content || "(empty file)")}
           </pre>
         </details>
       </div>
@@ -109,6 +125,12 @@ export default function FilesPanel({ runId }: { runId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // What was ticked, as it was reviewed, when the list is read again after a
+  // failed write: files that are still the same stay ticked.
+  const keepTicks = useRef<ReadonlyMap<string, ProposedFile> | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const writeRef = useRef<HTMLButtonElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
   const doneRef = useRef<HTMLParagraphElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
 
@@ -119,10 +141,21 @@ export default function FilesPanel({ runId }: { runId: string }) {
       .then((next) => {
         if (controller.signal.aborted) return;
         setReview(next);
-        setTicked(new Set(next.files.filter((file) => file.ticked).map(keyOf)));
+        setLoadFailed(false);
+        const kept = keepTicks.current;
+        keepTicks.current = null;
+        const starts = (file: ProposedFile) => {
+          if (kept === null) return file.ticked;
+          const before = kept.get(keyOf(file));
+          return (
+            file.can_apply && before?.content_hash === file.content_hash && before.disk_hash === file.disk_hash
+          );
+        };
+        setTicked(new Set(next.files.filter(starts).map(keyOf)));
       })
       .catch((err: unknown) => {
         if (isAbortError(err) || controller.signal.aborted) return;
+        setLoadFailed(true);
         setError(err instanceof Error ? err.message : "Reading the files failed.");
       });
     return () => controller.abort();
@@ -153,7 +186,7 @@ export default function FilesPanel({ runId }: { runId: string }) {
       const next = new Set(before);
       if (on) {
         // One version per path.
-        for (const agent of file.also_from) next.delete(keyOf({ ...file, agent_id: agent }));
+        for (const other of file.also_from) next.delete(keyOf(other));
         next.add(keyOf(file));
       } else {
         next.delete(keyOf(file));
@@ -174,8 +207,10 @@ export default function FilesPanel({ runId }: { runId: string }) {
       setDone(`Wrote ${count(chosen.length)} to `);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Writing the files failed.");
-      if (err instanceof FilesChangedError) reload();
-      else setConfirming(false);
+      // Whatever went wrong, what is on disk may not be what is shown.
+      keepTicks.current = new Map(chosen.map((file) => [keyOf(file), file]));
+      reload();
+      setTimeout(() => errorRef.current?.focus());
     }
     setWriting(false);
   }
@@ -186,7 +221,11 @@ export default function FilesPanel({ runId }: { runId: string }) {
         type="button"
         aria-expanded={open}
         aria-controls="files-panel"
+        aria-disabled={writing}
         onClick={() => {
+          if (writing) return;
+          keepTicks.current = null;
+          setLoadFailed(false);
           setOpen((value) => !value);
           setReview(null);
           setConfirming(false);
@@ -211,14 +250,15 @@ export default function FilesPanel({ runId }: { runId: string }) {
         )}
         {error && (
           <div className="mb-space-3 flex flex-wrap items-center gap-space-3">
-            <p role="alert" className="break-words text-status-failed dark:text-status-failed-dark">
+            <p ref={errorRef} tabIndex={-1} role="alert" className="break-words text-status-failed dark:text-status-failed-dark">
               {error}
             </p>
-            {review === null && (
+            {review === null && loadFailed && (
               <button
                 type="button"
                 onClick={() => {
                   setError(null);
+                  setLoadFailed(false);
                   reload();
                 }}
                 className={SECONDARY_BUTTON}
@@ -228,7 +268,7 @@ export default function FilesPanel({ runId }: { runId: string }) {
             )}
           </div>
         )}
-        {review === null && !error && <p>Reading the proposed files…</p>}
+        {review === null && !loadFailed && <p>Reading the proposed files…</p>}
         {review && files.length === 0 && <p>No complete files were found in this run&apos;s results.</p>}
         {review && files.length > 0 && (
           <>
@@ -245,6 +285,7 @@ export default function FilesPanel({ runId }: { runId: string }) {
                   key={keyOf(file)}
                   file={file}
                   ticked={ticked.has(keyOf(file))}
+                  locked={writing}
                   onTick={(on) => tick(file, on)}
                 />
               ))}
@@ -265,13 +306,18 @@ export default function FilesPanel({ runId }: { runId: string }) {
                   >
                     {writing ? "Writing…" : `Yes, write ${count(chosen.length)}`}
                   </button>
-                  <button type="button" onClick={() => !writing && setConfirming(false)} className={SECONDARY_BUTTON}>
+                  <button type="button" onClick={() => {
+                      if (writing) return;
+                      setConfirming(false);
+                      setTimeout(() => writeRef.current?.focus());
+                    }} className={SECONDARY_BUTTON}>
                     Cancel
                   </button>
                 </div>
               </div>
             ) : (
               <button
+                ref={writeRef}
                 type="button"
                 aria-disabled={chosen.length === 0}
                 onClick={() => {

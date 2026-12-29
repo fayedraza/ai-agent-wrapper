@@ -312,8 +312,8 @@ export interface ProposedFile {
   ticked: boolean;
   /** Why it can't be written, or starts unticked. */
   notes: string[];
-  /** Other agents that propose the same path: only one can be written. */
-  also_from: string[];
+  /** Other proposals for the same file: only one can be written. */
+  also_from: { agent_id: string; path: string }[];
   content: string;
   /** Null when there is nothing to compare, or the files are too long to. */
   diff: string | null;
@@ -339,7 +339,7 @@ export interface FilesReview {
  * the file format, or a heading naming a path in an older run. */
 export function mayProposeFiles(run: RunView): boolean {
   return run.agents.some(
-    ({ result }) => !!result && (/^@@file:/m.test(result) || /^#{1,6} .*`[^`\s]*\.[^`\s]+`/m.test(result))
+    ({ result }) => !!result && (/^@@file:/m.test(result) || /^#{1,6} .*`(?:[^`\s]*\.[^`\s]+|(?:[^`\s]*\/)?(?:Dockerfile|Makefile))`/m.test(result))
   );
 }
 
@@ -348,9 +348,6 @@ export async function reviewFiles(runId: string, signal?: AbortSignal): Promise<
   if (!response.ok) throw new Error(await readErrorMessage(response, `Reading the files failed (${response.status}).`));
   return (await response.json()) as FilesReview;
 }
-
-/** Something isn't as it was reviewed: nothing was written. */
-export class FilesChangedError extends Error {}
 
 /** Write exactly these reviewed files into the run's project, all or none. */
 export async function writeFiles(runId: string, files: ProposedFile[]): Promise<FilesReview> {
@@ -361,10 +358,7 @@ export async function writeFiles(runId: string, files: ProposedFile[]): Promise<
       files: files.map(({ path, agent_id, content_hash, disk_hash }) => ({ path, agent_id, content_hash, disk_hash })),
     }),
   });
-  if (!response.ok) {
-    const message = await readErrorMessage(response, `Writing the files failed (${response.status}).`);
-    throw response.status === 409 ? new FilesChangedError(message) : new Error(message);
-  }
+  if (!response.ok) throw new Error(await readErrorMessage(response, `Writing the files failed (${response.status}).`));
   return (await response.json()) as FilesReview;
 }
 

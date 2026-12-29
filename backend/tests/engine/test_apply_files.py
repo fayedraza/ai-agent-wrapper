@@ -13,10 +13,17 @@ from fastapi.testclient import TestClient
 from engine import apply_files as module
 from engine.agent_call import fingerprint
 from engine.apply_files import CHANGED_MESSAGE, apply_files, path_problem, review_files
-from engine.errors import FileNotAllowedError, FilesChangedError, FilesNotReadyError, FilesWriteFailedError
+from engine.errors import (
+    FileNotAllowedError,
+    FilesChangedError,
+    FilesNotReadyError,
+    FilesWriteFailedError,
+    StoreUnavailableError,
+)
 from engine.mirror import Mirror
 from engine.models import FileChoice
-from gateway.main import app
+from engine.secret_scan import SecretScanner
+from gateway.main import app, get_claude_dir
 
 from .conftest import agent, blueprint
 from .test_proposed_files import block
@@ -104,7 +111,7 @@ def test_windows_line_endings_are_kept(fake_redis, project_root) -> None:
 def test_two_agents_one_path_is_a_choice(fake_redis, project_root) -> None:
     _run(fake_redis, project_root, {"w": block("a.py", "1"), "v": block("a.py", "2")})
     views = review_files(fake_redis, R, project_root).files
-    assert [(f.agent_id, f.also_from, f.ticked, f.can_apply) for f in views] == [
+    assert [(f.agent_id, [o.agent_id for o in f.also_from], f.ticked, f.can_apply) for f in views] == [
         ("w", ["v"], False, True), ("v", ["w"], False, True),
     ]
     with pytest.raises(FileNotAllowedError, match="one version of a.py"):
@@ -124,7 +131,7 @@ def test_an_incomplete_file_cant_be_written(fake_redis, project_root) -> None:
     _run(fake_redis, project_root, {"w": "@@file: a.py\n```\nx"})
     view = _only(fake_redis, project_root)
     assert (view.state, view.can_apply, view.ticked) == ("incomplete", False, False)
-    with pytest.raises(FileNotAllowedError, match="before this file was complete"):
+    with pytest.raises(FileNotAllowedError, match="no clear end for this file"):
         _apply(fake_redis, project_root, view)
 
 
@@ -219,7 +226,9 @@ def test_links_folders_and_binaries_are_refused(fake_redis, project_root, tmp_pa
 def test_paths_that_clash_cant_be_written_together(fake_redis, project_root) -> None:
     _run(fake_redis, project_root, {"w": "\n".join(block(p, "x") for p in ("App.py", "app.py", "a", "a/b"))})
     views = {v.path: v for v in review_files(fake_redis, R, project_root).files}
-    assert [p for p, v in views.items() if v.ticked] == ["a"]
+    assert not any(v.ticked for v in views.values())
+    assert "together with a/b" in views["a"].notes[0] and "together with a:" in views["a/b"].notes[0]
+    assert [(o.agent_id, o.path) for o in views["App.py"].also_from] == [("w", "app.py")]
     for pair in (("App.py", "app.py"), ("a", "a/b")):
         with pytest.raises(FileNotAllowedError) as raised:
             _apply(fake_redis, project_root, *(views[p] for p in pair))
@@ -235,7 +244,9 @@ def test_likely_secrets_start_unticked_without_being_repeated(fake_redis, projec
 
 
 def test_a_secret_hidden_on_save_cant_be_written(fake_redis, project_root) -> None:
-    _run(fake_redis, project_root, {"w": block("a.py", "T = '[hidden: looks like a GitHub token]'")})
+    hidden = SecretScanner().text("T = 'ghp_" + "a1B2" * 9 + "'")
+    assert "ghp_" not in hidden
+    _run(fake_redis, project_root, {"w": block("a.py", hidden)})
     view = _only(fake_redis, project_root)
     assert not view.can_apply and "secret was hidden" in view.notes[0]
 
@@ -250,6 +261,7 @@ def test_an_identical_file_has_nothing_to_do(fake_redis, project_root) -> None:
 @pytest.mark.parametrize("fail_at", [1, 2, 3])
 def test_a_failed_write_puts_everything_back(fake_redis, project_root, monkeypatch, fail_at) -> None:
     (project_root / "old.txt").write_text("old\n")
+    (project_root / "old.txt").chmod(0o755)
     before = _tree(project_root)
     _run(fake_redis, project_root, {"w": f"{block('old.txt', 'new')}\n{block('n/e/w.txt', 'w')}\n{block('z.txt', 'z')}"})
     views = review_files(fake_redis, R, project_root).files
@@ -266,7 +278,136 @@ def test_a_failed_write_puts_everything_back(fake_redis, project_root, monkeypat
     with pytest.raises(FilesWriteFailedError, match="No space left on device.*as it was"):
         _apply(fake_redis, project_root, *views)
     assert _tree(project_root) == before and (project_root / "old.txt").read_text() == "old\n"
+    assert stat.S_IMODE((project_root / "old.txt").stat().st_mode) == 0o755
     assert Mirror(fake_redis).read_applied(R) == []
+
+
+@pytest.mark.parametrize("broken", ["fsync", "mkdir", "link"])
+def test_failures_before_the_replace(fake_redis, project_root, monkeypatch, broken) -> None:
+    (project_root / "old.txt").write_text("old\n")
+    before = _tree(project_root)
+    _run(fake_redis, project_root, {"w": f"{block('old.txt', 'new')}\n{block('n/w.txt', 'w')}"})
+    views = review_files(fake_redis, R, project_root).files
+
+    def fail(*_args, **_kw):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Path if broken == "mkdir" else module.os, broken, fail)
+    if broken == "link":
+        # A disk without hard links: a copy is kept instead.
+        _apply(fake_redis, project_root, *views)
+        assert (project_root / "old.txt").read_text() == "new\n"
+        assert not [p for p in _tree(project_root) if p.endswith(".tmp")]
+        return
+    with pytest.raises(FilesWriteFailedError, match="as it was"):
+        _apply(fake_redis, project_root, *views)
+    assert _tree(project_root) == before and (project_root / "old.txt").read_text() == "old\n"
+
+
+def test_putting_back_never_overwrites_someone_elses_edit(fake_redis, project_root, monkeypatch) -> None:
+    (project_root / "old.txt").write_text("old\n")
+    _run(fake_redis, project_root, {"w": f"{block('old.txt', 'new')}\n{block('z.txt', 'z')}"})
+    views = review_files(fake_redis, R, project_root).files
+    real = os.replace
+
+    def replace(src, dst):
+        if Path(dst).name == "z.txt":
+            (project_root / "old.txt").write_text("my edit")
+            raise OSError(28, "No space left on device")
+        real(src, dst)
+
+    monkeypatch.setattr(module.os, "replace", replace)
+    with pytest.raises(FilesWriteFailedError, match="old.txt"):
+        _apply(fake_redis, project_root, *views)
+    assert (project_root / "old.txt").read_text() == "my edit"
+
+
+def test_a_folder_swapped_for_a_link_stops_the_write(fake_redis, project_root, tmp_path, monkeypatch) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (project_root / "d").mkdir()
+    _run(fake_redis, project_root, {"w": f"{block('a.txt', 'a')}\n{block('d/b.txt', 'b')}"})
+    views = review_files(fake_redis, R, project_root).files
+    real = os.replace
+
+    def replace(src, dst):
+        real(src, dst)
+        if Path(dst).name == "a.txt":
+            (project_root / "d").rename(project_root / "moved")
+            (project_root / "d").symlink_to(outside)
+
+    monkeypatch.setattr(module.os, "replace", replace)
+    with pytest.raises(FilesChangedError):
+        _apply(fake_redis, project_root, *views)
+    assert list(outside.iterdir()) == [] and not (project_root / "a.txt").exists()
+
+
+def test_writing_in_two_goes_keeps_both_records_and_the_first_original(fake_redis, project_root) -> None:
+    (project_root / "a.txt").write_text("mine\n")
+    _run(fake_redis, project_root, {"w": f"{block('a.txt', '1')}\n{block('b.txt', 'b')}"})
+    a, b = review_files(fake_redis, R, project_root).files
+    _apply(fake_redis, project_root, a)
+    _apply(fake_redis, project_root, b)
+    Mirror(fake_redis).write_node(R, "w", result=block("a.txt", "2"))
+    _apply(fake_redis, project_root, _only(fake_redis, project_root))
+    records = {f.path: f for f in review_files(fake_redis, R, project_root).applied}
+    assert set(records) == {"a.txt", "b.txt"}
+    assert records["a.txt"].before == a.disk_hash and records["a.txt"].now == "unchanged"
+
+
+def test_a_lost_answer_from_redis_leaves_no_false_record(fake_redis, project_root, monkeypatch) -> None:
+    _run(fake_redis, project_root, {"w": block("a.txt", "a")})
+    view = _only(fake_redis, project_root)
+    real, calls = Mirror.write_applied, []
+
+    def stored_but_lost(self, run_id, files):
+        real(self, run_id, files)
+        calls.append(files)
+        if len(calls) == 1:
+            raise StoreUnavailableError("timed out")
+
+    monkeypatch.setattr(Mirror, "write_applied", stored_but_lost)
+    with pytest.raises(StoreUnavailableError):
+        _apply(fake_redis, project_root, view)
+    assert not (project_root / "a.txt").exists() and Mirror(fake_redis).read_applied(R) == []
+
+
+def test_a_large_file_is_never_replaced(fake_redis, project_root, monkeypatch) -> None:
+    (project_root / "a.txt").write_text("a long file")
+    monkeypatch.setattr(module, "MAX_DISK_BYTES", 4)
+    _run(fake_redis, project_root, {"w": block("a.txt", "x")})
+    view = _only(fake_redis, project_root)
+    assert view.state == "refused" and not view.can_apply and "too large" in view.notes[0]
+
+
+def test_files_that_run_by_themselves_are_flagged_anywhere(fake_redis, project_root) -> None:
+    paths = ("web/.vscode/tasks.json", "app/.envrc", ".github/workflows/ci.yml", "docs/workflows/x.md", ".envrc.example")
+    _run(fake_redis, project_root, {"w": "\n".join(block(p, "x") for p in paths)})
+    flagged = [any("run this file" in n for n in v.notes) for v in review_files(fake_redis, R, project_root).files]
+    assert flagged == [True, True, True, False, False]
+
+
+def test_line_endings_byte_order_marks_and_read_only_files(fake_redis, project_root) -> None:
+    (project_root / "mixed.txt").write_bytes(b"a\r\nb\n")
+    (project_root / "bom.txt").write_bytes(b"\xef\xbb\xbfone\n")
+    (project_root / "ro.txt").write_text("x\n")
+    (project_root / "ro.txt").chmod(0o444)
+    names = ["mixed.txt", "bom.txt", "ro.txt"]
+    _run(fake_redis, project_root, {"w": f"{block('mixed.txt', 'a{0}b'.format(chr(10)))}\n{block('bom.txt', 'two')}\n{block('ro.txt', 'y')}"}, read={"w": names})
+    mixed, bom, read_only = review_files(fake_redis, R, project_root).files
+    assert mixed.notes == ["Only the line endings differ."] and bom.notes == []
+    assert read_only.notes == ["The file there is read-only."]
+    _apply(fake_redis, project_root, mixed, bom)
+    assert (project_root / "mixed.txt").read_bytes() == b"a\nb\n"
+    assert (project_root / "bom.txt").read_bytes() == b"\xef\xbb\xbftwo\n"
+
+
+def test_an_agent_given_too_much_to_read_gets_a_warning(fake_redis, project_root, monkeypatch) -> None:
+    (project_root / "a.txt").write_text("one two three\n")
+    _run(fake_redis, project_root, {"w": block("a.txt", "x")}, read={"w": ["a.txt"]})
+    assert _only(fake_redis, project_root).notes == []
+    monkeypatch.setattr(module, "MAX_EMBEDDED_CHARS", 5)
+    assert "may not have seen all" in _only(fake_redis, project_root).notes[0]
 
 
 def test_it_says_which_files_couldnt_be_put_back(fake_redis, project_root, monkeypatch) -> None:
@@ -283,7 +424,7 @@ def test_it_says_which_files_couldnt_be_put_back(fake_redis, project_root, monke
         real(src, dst)
 
     monkeypatch.setattr(module.os, "replace", replace)
-    with pytest.raises(FilesWriteFailedError, match="couldn't be put back: old.txt"):
+    with pytest.raises(FilesWriteFailedError, match="weren't put back: old.txt"):
         _apply(fake_redis, project_root, *views)
 
 
@@ -307,6 +448,9 @@ def test_an_older_run_offers_guesses_unticked(fake_redis, project_root) -> None:
     # One agent using the format means the run knew it: no guesses then.
     _run(fake_redis, project_root, {"w": "### `a.py`\n```python\nx\n```", "v": block("b.py", "y")})
     assert _only(fake_redis, project_root).path == "b.py"
+    # A resumed run keeps results from the older one: those are still guessed.
+    Mirror(fake_redis).write_node(R, "w", kept_from="b" * 32)
+    assert [f.path for f in review_files(fake_redis, R, project_root).files] == ["a.py", "b.py"]
 
 
 def test_a_long_file_has_no_diff(fake_redis, project_root, monkeypatch) -> None:
@@ -344,6 +488,37 @@ def test_the_endpoints_write_to_the_runs_own_project(fake_redis, project_root) -
     assert api.post(f"/api/runs/{R}/files", json={"files": []}).status_code == 422
 
 
+def test_the_endpoint_names_what_went_wrong(fake_redis, project_root, monkeypatch) -> None:
+    api = TestClient(app, base_url="http://localhost:8000")
+    _run(fake_redis, project_root, {"w": block("a.py", "x")})
+    body = _body(api.get(f"/api/runs/{R}/files").json()["files"][0])
+
+    def fail(*_args):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(module.os, "replace", fail)
+    failed = api.post(f"/api/runs/{R}/files", json=body)
+    assert (failed.status_code, failed.json()["error_code"]) == (500, "files.write_failed")
+    assert "No space left on device" in failed.json()["message"]
+    Mirror(fake_redis).write_run(R, status="executing")
+    early = api.get(f"/api/runs/{R}/files")
+    assert (early.status_code, early.json()["error_code"]) == (409, "files.not_ready")
+
+
+def test_files_go_to_the_runs_project_not_the_open_one(fake_redis, project_root, tmp_path) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    _run(fake_redis, other, {"w": block("a.py", "x")})
+    api = TestClient(app, base_url="http://localhost:8000")
+    app.dependency_overrides[get_claude_dir] = lambda: project_root / ".claude"
+    try:
+        view = api.get(f"/api/runs/{R}/files").json()["files"][0]
+        assert api.post(f"/api/runs/{R}/files", json=_body(view)).status_code == 200
+    finally:
+        app.dependency_overrides.pop(get_claude_dir, None)
+    assert (other / "a.py").exists() and not (project_root / "a.py").exists()
+
+
 def test_other_websites_cant_write_files(fake_redis, project_root) -> None:
     api = TestClient(app, base_url="http://localhost:8000")
     _run(fake_redis, project_root, {"w": block("a.py", "x")})
@@ -355,4 +530,5 @@ def test_other_websites_cant_write_files(fake_redis, project_root) -> None:
         ({**kind, "host": "evil.example"}, 403),
     ):
         assert api.post(f"/api/runs/{R}/files", content=body, headers=headers).status_code == status
+    assert api.get(f"/api/runs/{R}/files", headers={"host": "evil.example"}).status_code == 403
     assert not (project_root / "a.py").exists()

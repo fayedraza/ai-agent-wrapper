@@ -295,3 +295,9 @@ Findings surfaced incidentally during review that are pre-existing or out of sco
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-1-review-and-write-files.md`
   summary: Writing a run's files while another run is executing in the same project gives no warning, though that run's agents may read some files before and some after the write.
   evidence: Story 1.5b warns before switching branches in the same situation; the 6.1 spec doesn't cover it.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-1-review-and-write-files.md`
+  summary: If the backend is killed in the middle of writing a run's files, some may be written with no record, and hidden `.<id>.tmp` files stay behind.
+  evidence: All-or-nothing is kept in memory only (`apply_files._Writer`). Needs a journal that is finished or undone at the next start.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-1-review-and-write-files.md`
+  summary: The list of files written from a run is kept only in Redis, so a run reopened from its saved folder without Redis doesn't show it.
+  evidence: The 6.1 spec stores it in Redis; `saved_runs.SavedRun` has no such field. Stories 6.2 and 5.3 read the list.

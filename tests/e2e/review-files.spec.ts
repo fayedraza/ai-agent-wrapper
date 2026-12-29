@@ -82,8 +82,8 @@ test.describe('Review files', () => {
 
   test('[P0] two versions of one file are a choice', async ({ page }) => {
     const shown = review([
-      file('a.py', { ticked: false, also_from: ['other'] }),
-      file('a.py', { ticked: false, agent_id: 'other', also_from: ['main'] }),
+      file('a.py', { ticked: false, also_from: [{ agent_id: 'other', path: 'a.py' }] }),
+      file('a.py', { ticked: false, agent_id: 'other', also_from: [{ agent_id: 'main', path: 'a.py' }] }),
     ]);
     const { panel, writes } = await openFiles(page, [shown], () => json(review([])));
     await expect(panel.getByText('Also proposed by other. Choose one.')).toBeVisible();
@@ -102,11 +102,11 @@ test.describe('Review files', () => {
   test('[P0] files that can’t be written say why and can’t be ticked', async ({ page }) => {
     const shown = review([
       file('../x', { state: 'refused', can_apply: false, ticked: false, notes: ['The path is outside the project.'] }),
-      file('cut.py', { state: 'incomplete', can_apply: false, ticked: false, notes: ["The agent's reply ended before this file was complete."] }),
+      file('cut.py', { state: 'incomplete', can_apply: false, ticked: false, notes: ["The agent's reply has no clear end for this file, so it may be incomplete."] }),
     ]);
     const { panel } = await openFiles(page, [shown], () => json({}));
     await expect(panel.getByText('The path is outside the project.')).toBeVisible();
-    await expect(panel.getByText('ended before this file was complete', { exact: false })).toBeVisible();
+    await expect(panel.getByText('no clear end for this file', { exact: false })).toBeVisible();
     for (const box of await panel.getByRole('checkbox').all()) await expect(box).toBeDisabled();
   });
 
@@ -128,8 +128,43 @@ test.describe('Review files', () => {
     },
   );
 
+  test(
+    '[P0] a failed write says so, reads the files again and keeps the ticks that still apply',
+    { annotation: [{ type: 'skipNetworkMonitoring' }] },
+    async ({ page }) => {
+      const message = "Writing the files failed, and these weren't put back: a.py. Check them by hand.";
+      const { panel } = await openFiles(
+        page,
+        [
+          review([file('a.py'), file('b.py'), file('c.py')]),
+          review([file('a.py', { state: 'changed', ticked: false, disk_hash: 'd', diff: null }), file('b.py'), file('c.py')]),
+        ],
+        () => json({ error_code: 'files.write_failed', message }, 500),
+      );
+      await panel.getByRole('checkbox', { name: 'Write c.py from main' }).uncheck();
+      await panel.getByRole('button', { name: 'Write 2 files…' }).click();
+      await panel.getByRole('button', { name: 'Yes, write 2 files' }).click();
+      await expect(panel.getByRole('alert')).toHaveText(message);
+      await expect(panel.getByText('Changes an existing file', { exact: false })).toBeVisible();
+      for (const [name, on] of [['a.py', false], ['b.py', true], ['c.py', false]] as const) {
+        await expect(panel.getByRole('checkbox', { name: `Write ${name} from main` })).toBeChecked({ checked: on });
+      }
+      await panel.getByText('Show content').first().click();
+      await expect(panel.getByText('Too long to compare here', { exact: false })).toBeVisible();
+      await expect(panel.getByLabel('Content of a.py from main')).toHaveText('content of a.py');
+    },
+  );
+
+  test('[P1] cancelling the confirm writes nothing and gives focus back', async ({ page }) => {
+    const { panel, writes } = await openFiles(page, [review([file('a.py')])], () => json({}));
+    await panel.getByRole('button', { name: 'Write 1 file…' }).click();
+    await panel.getByRole('button', { name: 'Cancel' }).click();
+    await expect(panel.getByRole('button', { name: 'Write 1 file…' })).toBeFocused();
+    expect(writes).toEqual([]);
+  });
+
   test('[P1] a run without files has no review, an older one may', async ({ page }) => {
-    await openFiles(page, [review([])], () => json({}), '### `a.py`\n```python\nx\n```');
+    await openFiles(page, [review([])], () => json({}), '### `Dockerfile`\n```\nFROM x\n```');
     await expect(page.getByText('No complete files were found', { exact: false })).toBeVisible();
 
     await page.route('**/api/runs/r2/events', (route: Route) =>

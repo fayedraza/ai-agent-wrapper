@@ -51,6 +51,11 @@ _CODE = re.compile(r"(?i)(?:process|os|config|settings|env|self|this|secrets)\..
 _EXAMPLE_PASSWORDS = frozenset({"password", "passwd", "pass", "secret", "pw"})
 
 
+# What a hidden secret is replaced with, and how to recognise it later.
+_HIDDEN = "[hidden: looks like a {kind}]"
+HIDDEN_SECRET = re.compile(r"\[hidden: looks like a [^\]\n]+\]")
+
+
 class SecretFinding(BaseModel):
     kind: str
     # The agent whose text it is in, or None for the run itself.
@@ -96,7 +101,7 @@ class SecretScanner:
                     shown = value[: min(4, len(value) // 3)]
                     self.findings.append(SecretFinding(kind=kind, agent_id=agent_id, starts_with=shown))
                 start, end = match.start(group) - match.start(), match.end(group) - match.start()
-                return f"{match.group(0)[:start]}[hidden: looks like a {kind}]{match.group(0)[end:]}"
+                return f"{match.group(0)[:start]}{_HIDDEN.format(kind=kind)}{match.group(0)[end:]}"
 
             text = pattern.sub(replace, text)
         return text
