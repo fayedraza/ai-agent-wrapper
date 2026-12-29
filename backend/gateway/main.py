@@ -32,6 +32,7 @@ import json
 import sys
 import logging
 import os
+import re
 import threading
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -109,12 +110,24 @@ from engine.errors import (
     RunNotSaveableError,
     SaveFailedError,
     StoreUnavailableError,
+    FileNotAllowedError,
+    FilesChangedError,
+    FilesNotReadyError,
+    FilesWriteFailedError,
+    PushFailedError,
+    PushRefusedError,
 )
+from engine.apply_files import apply_files, review_files
 from engine.git_state import current_branch
+from engine.push_run import preview_push, push_run
 from engine.mirror import CHECKPOINT_TTL_SECONDS, Mirror
 from engine.models import (
     TERMINAL_STATUSES,
+    ApplyFilesRequest,
+    FilesReview,
     PlannedBlueprint,
+    PushPreview,
+    PushRequest,
     ResumePreview,
     ResumeRequest,
     RunList,
@@ -237,9 +250,10 @@ app = FastAPI(title="Claude Wrapper Gateway", version="0.1.0", lifespan=lifespan
 # Local dev only (AD notes: no staging/production distinction in v1) -- the
 # frontend dev server runs on a different origin (Next.js default :3000)
 # than the gateway (:8000).
+CORS_ORIGINS = ("http://localhost:3000", "http://127.0.0.1:3000")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=list(CORS_ORIGINS),
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -646,6 +660,40 @@ async def handle_save_failed(request: Request, exc: SaveFailedError) -> JSONResp
     )
 
 
+def _files_error(status_code: int, code: str, exc: Exception) -> JSONResponse:
+    return JSONResponse(status_code=status_code, content=ErrorEnvelope(error_code=code, message=str(exc)).model_dump())
+
+
+@app.exception_handler(FilesNotReadyError)
+async def handle_files_not_ready(request: Request, exc: FilesNotReadyError) -> JSONResponse:
+    return _files_error(409, "files.not_ready", exc)
+
+
+@app.exception_handler(FilesChangedError)
+async def handle_files_changed(request: Request, exc: FilesChangedError) -> JSONResponse:
+    return _files_error(409, "files.changed", exc)
+
+
+@app.exception_handler(FileNotAllowedError)
+async def handle_file_not_allowed(request: Request, exc: FileNotAllowedError) -> JSONResponse:
+    return _files_error(400, "files.not_allowed", exc)
+
+
+@app.exception_handler(FilesWriteFailedError)
+async def handle_files_write_failed(request: Request, exc: FilesWriteFailedError) -> JSONResponse:
+    return _files_error(500, "files.write_failed", exc)
+
+
+@app.exception_handler(PushRefusedError)
+async def handle_push_refused(request: Request, exc: PushRefusedError) -> JSONResponse:
+    return _files_error(400, "push.refused", exc)
+
+
+@app.exception_handler(PushFailedError)
+async def handle_push_failed(request: Request, exc: PushFailedError) -> JSONResponse:
+    return _files_error(502, "push.failed", exc)
+
+
 @app.exception_handler(RunNotResumableError)
 async def handle_run_not_resumable(request: Request, exc: RunNotResumableError) -> JSONResponse:
     return JSONResponse(
@@ -1009,6 +1057,46 @@ def create_run(
     return StartRunResponse(run_id=run_id)
 
 
+_LOCAL_HOST = re.compile(r"^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$")
+
+
+class RequestRefusedError(Exception):
+    """A state-changing request that didn't come from this app's page."""
+
+    def __init__(self, status_code: int, message: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def from_this_app(request: Request) -> None:
+    """Story 4.2 review: the custom-try protections (Story 4.6) for every
+    state-changing run and permission endpoint, as one dependency. 415
+    unless the request says JSON (a cross-site form can't, without a CORS
+    preflight); 403 for an Origin that isn't the app's, or a Host that
+    isn't this machine (DNS rebinding)."""
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "application/json":
+        raise RequestRefusedError(415, "Send the request as application/json.")
+    origin = request.headers.get("origin")
+    if origin is not None and origin not in CORS_ORIGINS:
+        raise RequestRefusedError(403, "Only this app can do that.")
+    if not _LOCAL_HOST.fullmatch(request.headers.get("host", "").lower()):
+        raise RequestRefusedError(403, "Only this app can do that.")
+
+
+def to_this_machine(request: Request) -> None:
+    """Story 6.1: for a read that returns the project's own file contents:
+    403 for a Host that isn't this machine (DNS rebinding)."""
+    if not _LOCAL_HOST.fullmatch(request.headers.get("host", "").lower()):
+        raise RequestRefusedError(403, "Only this app can do that.")
+
+
+@app.exception_handler(RequestRefusedError)
+async def handle_request_refused(request: Request, exc: RequestRefusedError) -> JSONResponse:
+    code = "request.not_json" if exc.status_code == 415 else "request.forbidden"
+    return JSONResponse(status_code=exc.status_code, content=ErrorEnvelope(error_code=code, message=str(exc)).model_dump())
+
+
 def open_run(run_id: str, redis_client: redis.Redis = Depends(get_redis)) -> str:
     """Dependency for pages about one past run: a run that is only saved in
     the current project (Story 3.11) is loaded first, then works like any
@@ -1059,6 +1147,40 @@ def create_save(
     """Story 3.11: write the run to its own project as files. Never commits."""
     project_root = run_project(redis_client, run_id)
     return SaveResponse(folder=save_run(redis_client, run_id, project_root, hide_secrets=payload.hide_secrets))
+
+
+@app.get("/api/runs/{run_id}/files", response_model=FilesReview, dependencies=[Depends(to_this_machine)])
+def read_files_review(run_id: str = Depends(open_run), redis_client: redis.Redis = Depends(get_redis)) -> FilesReview:
+    """Story 6.1: the files the run proposes, compared with its project now."""
+    return review_files(redis_client, run_id, run_project(redis_client, run_id))
+
+
+@app.post("/api/runs/{run_id}/files", response_model=FilesReview, dependencies=[Depends(from_this_app)])
+def create_files(
+    payload: ApplyFilesRequest,
+    run_id: str = Depends(open_run),
+    redis_client: redis.Redis = Depends(get_redis),
+) -> FilesReview:
+    """Story 6.1: write the chosen files into the run's own project, all or
+    none. Never commits."""
+    return apply_files(redis_client, run_id, run_project(redis_client, run_id), payload.files)
+
+
+@app.get("/api/runs/{run_id}/push", response_model=PushPreview, dependencies=[Depends(to_this_machine)])
+def read_push(run_id: str = Depends(open_run), redis_client: redis.Redis = Depends(get_redis)) -> PushPreview:
+    """Story 6.2: what a push would commit and where it would go."""
+    return preview_push(redis_client, run_id, run_project(redis_client, run_id))
+
+
+@app.post("/api/runs/{run_id}/push", response_model=PushPreview, dependencies=[Depends(from_this_app)])
+def create_push(
+    payload: PushRequest,
+    run_id: str = Depends(open_run),
+    redis_client: redis.Redis = Depends(get_redis),
+) -> PushPreview:
+    """Story 6.2: commit the confirmed files and push them, with the
+    developer's own git and `gh` sign-in."""
+    return push_run(redis_client, run_id, run_project(redis_client, run_id), payload)
 
 
 @app.get("/api/runs/{run_id}/resume", response_model=ResumePreview)

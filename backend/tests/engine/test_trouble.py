@@ -98,7 +98,8 @@ def test_a_push_continues_from_the_kept_text() -> None:
         {
             "role": "user",
             "content": "Guidance from the developer: use bcrypt\n\n"
-            "Continue from where you stopped; don't repeat what you've written.",
+            "Continue from where you stopped; don't repeat what you've written. "
+            "If you stopped inside a file, give that whole file again from its `@@file:` line.",
         },
     ]
     # Nothing written yet: no empty assistant turn.

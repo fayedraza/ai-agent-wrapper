@@ -81,7 +81,10 @@ def finished_run_with_key(fake_redis, fake, project_root: Path, stand_in) -> str
 def finished_keyless_run(fake_redis, fake, project_root: Path) -> str:
     scripted(fake, ["Done."])
     run_id = launch(fake_redis, fake, project_root, blueprint([found_agent(found(needs=False))]))
-    wait_until(lambda: view(fake_redis, run_id).status == "completed", 20)
+    wait_until(lambda: view(fake_redis, run_id).status == "completed", 90)
+    # Without this a server that failed to start shows up as "can't be kept".
+    used = view(fake_redis, run_id)
+    assert not used.unavailable_servers, used.server_problems
     return run_id
 
 

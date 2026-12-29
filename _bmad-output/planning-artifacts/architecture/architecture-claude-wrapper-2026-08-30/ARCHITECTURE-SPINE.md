@@ -102,6 +102,12 @@ graph TD
 - **Prevents:** live run state split between Redis and files; a run shared from another machine being able to execute code or carry its author's approvals.
 - **Rule:** while a run is active, Redis (AD-9) is the only place its state is read or written. A saved run is written from the mirror in this app's own versioned schema, never as LangGraph checkpoint data, which is tied to its library version and unsafe to load from someone else. Resuming always provisions a new run in Redis with finished agents' results pre-filled, after a fresh Pre-Flight approval.
 
+### AD-12 — Only the app writes, commits and pushes, on the developer's confirm
+
+- **Binds:** FR-33, FR-34; `backend/engine/apply_files.py`, `backend/engine/push_run.py`
+- **Prevents:** agents changing the project before anyone has looked; a second code path that writes or pushes without the same checks.
+- **Rule:** agents never write project files or run git: they give complete files in their reply. One module writes project files and one commits and pushes, each only what the developer confirmed and only if it is still what they were shown. Git and `gh` run with the developer's own sign-in; no credential is read, stored or logged. (Added 2026-12-28.)
+
 ## Consistency Conventions
 
 | Concern | Convention |

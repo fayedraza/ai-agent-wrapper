@@ -104,6 +104,20 @@ def test_a_pause_after_tools_stops_the_servers_and_the_reply_continues_with_full
     assert len(a.tool_calls) == 1
 
 
+def test_a_question_after_a_tool_call_in_the_middle_of_a_file_still_pauses(
+    fake_redis, fake_agent_client, project_root, demo
+) -> None:
+    """Story 6.1: the file left open ends where the tool was called."""
+    first = ToolReply([("toolu_1", "demo__search_issues", {"query": "login"})], text="@@file: a.py\n```\nx = 1\n")
+    scripted(fake_agent_client, "a", [first, "Hm.\n@@question: Which db?\n", "Done."])
+    run_id = launch(fake_redis, agent_client_factory(fake_agent_client), project_root, tool_agent(parent_id=None))
+    wait_until(lambda: status_of(fake_redis, run_id) == "waiting_input", 15)
+    assert agent_view(fake_redis, run_id).question == "Which db?"
+    answer_agent(fake_redis, run_id, "a", "sqlite")
+    wait_until(lambda: status_of(fake_redis, run_id) == "completed", 15)
+    assert "@@file-cut" in agent_view(fake_redis, run_id).result
+
+
 def test_a_server_that_fails_on_resume_is_told_after_the_reply(
     fake_redis, fake_agent_client, project_root, demo
 ) -> None:

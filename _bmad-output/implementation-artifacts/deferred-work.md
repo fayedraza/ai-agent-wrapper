@@ -296,3 +296,16 @@ Findings surfaced incidentally during review that are pre-existing or out of sco
 - The second planning pass's cost (a second Claude call when found servers are offered) isn't included in the plan's estimate or shown in the UI.
 
 - **Sign-in (OAuth) for hosted MCP servers (new story, after 4.4)** — from Story 4.3d, 2026-12-22. Official hosted servers that need a browser sign-in are shown in Pre-Flight with "Needs a <domain> sign-in, which this app can't do yet" and can't be approved. Build the MCP OAuth flow (authorization-server discovery from `WWW-Authenticate`, PKCE, tokens kept in memory or the OS keychain, never in Redis, logs or Claude's context) so they can be used in a run.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-1-review-and-write-files.md`
+  summary: Writing a run's files while another run is executing in the same project gives no warning, though that run's agents may read some files before and some after the write.
+  evidence: Story 1.5b warns before switching branches in the same situation; the 6.1 spec doesn't cover it.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-1-review-and-write-files.md`
+  summary: If the backend is killed in the middle of writing a run's files, some may be written with no record, and hidden `.<id>.tmp` files stay behind.
+  evidence: All-or-nothing is kept in memory only (`apply_files._Writer`). Needs a journal that is finished or undone at the next start.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-1-review-and-write-files.md`
+  summary: The list of files written from a run is kept only in Redis, so a run reopened from its saved folder without Redis doesn't show it.
+  evidence: The 6.1 spec stores it in Redis; `saved_runs.SavedRun` has no such field. Stories 6.2 and 5.3 read the list.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-push-to-github.md`
+  summary: Several Permission Manager e2e tests (revoke, stale revoke, move to Team) fail now and then when run in parallel.
+  evidence: 1 of 30 repeats failed on 2026-12-29 both with Epic 6 and without it (b004d39). They share one settings file, so the likely cause is two requests reading and writing it at once, which could also lose a real change.

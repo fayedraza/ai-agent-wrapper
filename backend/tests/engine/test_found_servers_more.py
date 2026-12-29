@@ -144,7 +144,7 @@ def test_a_refused_hosted_key_asks_again_with_the_reason(fake_redis, fake_agent_
     give_setup(fake_redis, run_id, "a", HOSTED, "run", {"Authorization": f"Bearer {GOOD}"})
 
     wait_until(lambda: view(fake_redis, run_id).status == "completed", 20)
-    assert view(fake_redis, run_id).server_problems == []
+    assert [p for p in view(fake_redis, run_id).server_problems if "didn't use it" not in p] == []
     assert f"Bearer {GOOD}" in log.read_text()
 
 

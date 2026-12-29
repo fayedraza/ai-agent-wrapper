@@ -587,6 +587,7 @@ def build_graph(
                         continuation=turns or None,
                         thinking=use_thinking,
                         session=session,
+                        finished=results,
                     )
                 except AgentStopped as exc:
                     return stopped(**totals(exc.input_tokens, exc.output_tokens))
@@ -639,6 +640,7 @@ def build_graph(
                         "input_tokens": base["input_tokens"] + outcome.input_tokens,
                         "output_tokens": base["output_tokens"] + outcome.output_tokens,
                     }
+                    session.activity.note_unused()
                     if write(
                         "completed",
                         status="completed",
