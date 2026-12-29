@@ -36,7 +36,7 @@ case "$1 $2" in
   "repo create")
     [ -d "$FAKE_GH/hub/$3.git" ] && { echo "GraphQL: Name already exists on this account" >&2; exit 1; }
     git init -q --bare "$FAKE_GH/hub/$3.git" && echo "https://github.com/$3" ;;
-  "repo view") echo true ;;
+  "repo view") echo '{"isPrivate": true, "defaultBranchRef": {"name": "'"$(cat "$FAKE_GH/default" 2>/dev/null || echo main)"'"}}' ;;
   "pr create")
     [ -f "$FAKE_GH/pr_fails" ] && { echo "pull request create failed: ghp_abcdefghijklmnopqrstuvwxyz0123456789" >&2; exit 1; }
     echo "https://github.com/$4/pull/7" ;;
@@ -694,13 +694,23 @@ def test_a_pull_request_is_opened_against_the_branch_it_came_from(fake_redis, pr
     assert preview_push(fake_redis, R, project).remotes[0].private is True
 
 
-def test_a_pull_request_needs_something_to_go_into(fake_redis, project, on_github) -> None:
+def test_a_pull_request_needs_something_to_go_into(fake_redis, project, gh, on_github) -> None:
+    (gh / "default").write_text("gone")
     git(project, "switch", "-q", "-c", "local-only")
     with pytest.raises(PushRefusedError, match="local-only isn't on origin"):
         push_run(fake_redis, R, project, to_origin(fake_redis, project, pull_request=True))
     git(on_github, "update-ref", "-d", "refs/heads/main")
     with pytest.raises(PushRefusedError, match="empty"):
         push_run(fake_redis, R, project, to_origin(fake_redis, project, pull_request=True))
+
+
+def test_a_pull_request_goes_into_the_repos_main_branch(fake_redis, project, gh, on_github) -> None:
+    git(on_github, "branch", "trunk", "main")
+    (gh / "default").write_text("trunk")
+    git(project, "switch", "-q", "-c", "run/earlier")
+    assert preview_push(fake_redis, R, project).remotes[0].default_branch == "trunk"
+    done = push_run(fake_redis, R, project, to_origin(fake_redis, project, pull_request=True)).last
+    assert (done.base, done.pull_request_into) == ("run/earlier", "trunk") and "--base trunk" in (gh / "calls").read_text()
 
 
 def test_a_failed_pull_request_is_retried_alone_and_hides_tokens(fake_redis, project, gh, on_github) -> None:

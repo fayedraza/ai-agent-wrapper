@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { isAbortError } from "@/lib/api-fetch";
 import { reviewFiles, writeFiles, type FilesReview, type ProposedFile } from "@/lib/runs-api";
@@ -51,9 +51,11 @@ interface FileRowProps {
   /** While files are being written, nothing can be changed. */
   locked: boolean;
   onTick: (on: boolean) => void;
+  /** Earlier versions of this file, which it replaces. */
+  children?: ReactNode;
 }
 
-function FileRow({ file, ticked, locked, onTick }: FileRowProps) {
+function FileRow({ file, ticked, locked, onTick, children }: FileRowProps) {
   // Long files are drawn only once they are opened.
   const [shown, setShown] = useState(false);
   const name = `${file.path} from ${file.agent_id}`;
@@ -76,7 +78,18 @@ function FileRow({ file, ticked, locked, onTick }: FileRowProps) {
         </span>
       </label>
       <div className="ml-[24px]">
-        {file.also_from.length > 0 && (
+        {file.replaces.length > 0 && (
+          <p className="mt-space-1">
+            Corrected by {file.agent_id}, after seeing the version from {file.replaces.join(", ")}.
+          </p>
+        )}
+        {file.replaced_by !== null && (
+          <p className="mt-space-1 break-words">
+            <span className="font-semibold">Why it was replaced:</span>{" "}
+            {file.replaced_because ?? `${file.replaced_by} saw this version and wrote a corrected one, but gave no reason.`}
+          </p>
+        )}
+        {file.also_from.length > 0 && file.replaces.length === 0 && file.replaced_by === null && (
           <p className="mt-space-1">
             Also proposed by{" "}
             {file.also_from
@@ -106,6 +119,7 @@ function FileRow({ file, ticked, locked, onTick }: FileRowProps) {
             {shown && (file.diff ? <Diff text={file.diff} /> : file.content || "(empty file)")}
           </pre>
         </details>
+        {children}
       </div>
     </li>
   );
@@ -116,8 +130,23 @@ function FileRow({ file, ticked, locked, onTick }: FileRowProps) {
  * the project (Story 6.1). Nothing is written before the confirm, and the
  * app never runs, tests, commits or pushes them.
  */
-export default function FilesPanel({ runId, onWritten }: { runId: string; onWritten: () => void }) {
-  const [open, setOpen] = useState(false);
+export default function FilesPanel({
+  runId,
+  startOpen = false,
+  onWritten,
+  onPush,
+}: {
+  runId: string;
+  /** Opened from the "run is done" pop-up. */
+  startOpen?: boolean;
+  onWritten: () => void;
+  onPush: () => void;
+}) {
+  const [open, setOpen] = useState(startOpen);
+  const sectionRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (startOpen) sectionRef.current?.focus();
+  }, [startOpen]);
   const [review, setReview] = useState<FilesReview | null>(null);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [confirming, setConfirming] = useState(false);
@@ -178,6 +207,44 @@ export default function FilesPanel({ runId, onWritten }: { runId: string; onWrit
   const files = review?.files ?? [];
   const chosen = files.filter((file) => file.can_apply && ticked.has(keyOf(file)));
   const replaced = chosen.filter((file) => file.state === "changed").length;
+
+  // One row per file: a version that a later one corrects is kept under it.
+  const rows = files.filter((file) => file.replaced_by === null);
+  const already = rows.filter((file) => file.state === "same");
+  const toDecide = rows.filter((file) => file.state !== "same");
+
+  function row(file: ProposedFile) {
+    const earlier = file.replaces.length > 0 ? files.filter((f) => f.path === file.path && f.replaced_by !== null) : [];
+    return (
+      <FileRow
+        key={keyOf(file)}
+        file={file}
+        ticked={ticked.has(keyOf(file))}
+        locked={writing}
+        onTick={(on) => tick(file, on)}
+      >
+        {earlier.length > 0 && (
+          <details className="mt-space-1">
+            <summary className={`cursor-pointer ${FOCUS}`}>
+              Use an earlier version instead
+              <span className="sr-only"> of {file.path}</span>
+            </summary>
+            <ul className="mt-space-1">
+              {earlier.map((version) => (
+                <FileRow
+                  key={keyOf(version)}
+                  file={version}
+                  ticked={ticked.has(keyOf(version))}
+                  locked={writing}
+                  onTick={(on) => tick(version, on)}
+                />
+              ))}
+            </ul>
+          </details>
+        )}
+      </FileRow>
+    );
+  }
 
   function reload() {
     setReview(null);
@@ -244,16 +311,23 @@ export default function FilesPanel({ runId, onWritten }: { runId: string; onWrit
         {open ? "Close files" : "Review files"}
       </button>
       <section
+        ref={sectionRef}
+        tabIndex={-1}
         id="files-panel"
         aria-label="Review files"
         hidden={!open}
-        className="order-last w-full rounded-md border border-black/10 bg-surface px-space-5 py-space-4 text-small text-text1 dark:border-white/10 dark:bg-surface-dark dark:text-text1-dark"
+        className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent order-last w-full rounded-md border border-black/10 bg-surface px-space-5 py-space-4 text-small text-text1 dark:border-white/10 dark:bg-surface-dark dark:text-text1-dark"
       >
         {done !== null && review && (
           <p ref={doneRef} tabIndex={-1} role="status" className={`mb-space-3 font-semibold ${FOCUS}`}>
             {done}
             <span className="break-all font-mono">{review.project_root}</span>.
           </p>
+        )}
+        {done !== null && (
+          <button type="button" onClick={onPush} className={`mb-space-4 ${PRIMARY_BUTTON}`}>
+            Next: push to GitHub
+          </button>
         )}
         {error && (
           <div className="mb-space-3 flex flex-wrap items-center gap-space-3">
@@ -286,17 +360,13 @@ export default function FilesPanel({ runId, onWritten }: { runId: string; onWrit
             <p className="mt-space-1 text-text2 dark:text-text2-dark">
               Claude Wrapper doesn&apos;t run or test this code, and files from different agents may not fit together.
             </p>
-            <ul className="mt-space-3">
-              {files.map((file) => (
-                <FileRow
-                  key={keyOf(file)}
-                  file={file}
-                  ticked={ticked.has(keyOf(file))}
-                  locked={writing}
-                  onTick={(on) => tick(file, on)}
-                />
-              ))}
-            </ul>
+            {toDecide.length > 0 && <ul className="mt-space-3">{toDecide.map(row)}</ul>}
+            {already.length > 0 && (
+              <details className="mt-space-3">
+                <summary className={`cursor-pointer ${FOCUS}`}>{count(already.length)} already in the project</summary>
+                <ul className="mt-space-1">{already.map(row)}</ul>
+              </details>
+            )}
             {confirming ? (
               <div role="group" aria-label="Confirm writing" className="mt-space-4">
                 <p>
@@ -341,8 +411,10 @@ export default function FilesPanel({ runId, onWritten }: { runId: string; onWrit
           </>
         )}
         {review && review.applied.length > 0 && (
-          <div className="mt-space-4">
-            <h4 className="font-semibold">Written from this run</h4>
+          <details className="mt-space-4" open={review.applied.length <= 5}>
+            <summary className={`cursor-pointer font-semibold ${FOCUS}`}>
+              Written from this run ({review.applied.length})
+            </summary>
             <ul aria-label="Written from this run" className="mt-space-1">
               {review.applied.map((file) => (
                 <li key={file.path}>
@@ -350,7 +422,7 @@ export default function FilesPanel({ runId, onWritten }: { runId: string; onWrit
                 </li>
               ))}
             </ul>
-          </div>
+          </details>
         )}
       </section>
     </>

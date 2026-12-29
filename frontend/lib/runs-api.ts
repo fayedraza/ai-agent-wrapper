@@ -316,6 +316,12 @@ export interface ProposedFile {
   notes: string[];
   /** Other proposals for the same file: only one can be written. */
   also_from: { agent_id: string; path: string }[];
+  /** The agents whose version this one corrects: it is the one to use. */
+  replaces: string[];
+  /** The agent whose later version replaces this one. */
+  replaced_by: string | null;
+  /** Why, in the words of the agent that corrected it; null if it didn't say. */
+  replaced_because: string | null;
   content: string;
   /** Null when there is nothing to compare, or the files are too long to. */
   diff: string | null;
@@ -401,6 +407,8 @@ export interface PushRemote {
   github: string | null;
   /** Null when it can't be told. */
   private: boolean | null;
+  /** Where pull requests go, when it is known. */
+  default_branch: string | null;
 }
 
 export interface PushPreview {

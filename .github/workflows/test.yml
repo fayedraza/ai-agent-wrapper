@@ -189,7 +189,8 @@ jobs:
   burn-in:
     name: Burn-in (flaky detection)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Five full runs of a growing suite: 300 tests take about 4 minutes each.
+    timeout-minutes: 35
     needs: e2e-test
     if: github.event_name == 'pull_request' || github.event_name == 'schedule'
 

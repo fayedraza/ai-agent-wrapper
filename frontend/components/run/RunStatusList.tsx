@@ -30,6 +30,7 @@ import { agentTelemetry, isRunTiming, isTiming, runEndOf, runTelemetry, useNow }
 import TelemetryLine from "./TelemetryLine";
 import AgentDrawer, { type Decision } from "./AgentDrawer";
 import { useRun } from "./useRun";
+import RunDonePopup from "./RunDonePopup";
 import StatusChip, { STATUS_STYLES, type RowStatus } from "./StatusChip";
 
 // Loaded only when the canvas is opened: it brings in the drawing library.
@@ -495,6 +496,20 @@ export default function RunStatusList({
   const [knownPaused, setKnownPaused] = useState<string>("");
   // Times files were written from this page: a push then starts afresh.
   const [wrote, setWrote] = useState(0);
+  // The panel opened from outside itself (the pop-up, or "Next: push"). A
+  // new number opens it afresh.
+  const [opened, setOpened] = useState<{ panel: "files" | "push" | "save"; n: number } | null>(null);
+  const openPanel = (panel: "files" | "push" | "save") => {
+    setPopup("closed");
+    setOpened((before) => ({ panel, n: (before?.n ?? 0) + 1 }));
+  };
+  const startKey = (panel: string) => (opened?.panel === panel ? opened.n : 0);
+  // Shown only when the run ends while it is being watched, not when a run
+  // that ended before is opened.
+  const [popup, setPopup] = useState<"waiting" | "shown" | "closed">("closed");
+  const ended = run !== null && TERMINAL_STATUSES.has(run.status);
+  if (run !== null && !ended && popup !== "waiting") setPopup("waiting");
+  if (ended && popup === "waiting") setPopup("shown");
   // Said out loud when an agent needs you but its drawer can't open.
   const [announcement, setAnnouncement] = useState("");
   // Guidance and answers typed per agent, kept across closing and reopening.
@@ -733,10 +748,36 @@ export default function RunStatusList({
       {run && TERMINAL_STATUSES.has(run.status) && (
         <div className="mt-space-3 flex flex-wrap items-center gap-space-2">
           {run.can_resume && <ResumePanel runId={runId} onPlan={onResumePlan} onStale={reload} />}
-          {mayProposeFiles(run) && <FilesPanel runId={runId} onWritten={() => setWrote((n) => n + 1)} />}
-          {(run.files_written || wrote > 0) && <PushPanel key={`${runId}:${wrote}`} runId={runId} />}
-          <SavePanel runId={runId} />
+          {mayProposeFiles(run) && (
+            <FilesPanel
+              key={`files:${runId}:${startKey("files")}`}
+              runId={runId}
+              startOpen={opened?.panel === "files"}
+              onWritten={() => setWrote((n) => n + 1)}
+              onPush={() => openPanel("push")}
+            />
+          )}
+          {(run.files_written || wrote > 0) && (
+            <PushPanel
+              key={`push:${runId}:${wrote}:${startKey("push")}`}
+              runId={runId}
+              startOpen={opened?.panel === "push"}
+            />
+          )}
+          <SavePanel key={`save:${runId}:${startKey("save")}`} runId={runId} startOpen={opened?.panel === "save"} />
         </div>
+      )}
+      {run && popup === "shown" && (
+        <RunDonePopup
+          run={run}
+          hasFiles={mayProposeFiles(run)}
+          onReview={() => openPanel("files")}
+          onSave={() => openPanel("save")}
+          onClose={() => {
+            setPopup("closed");
+            statusRef.current?.focus({ preventScroll: true });
+          }}
+        />
       )}
       {keep.offers.length > 0 && (
         <div data-testid="keep-offers" className="mt-space-2">
