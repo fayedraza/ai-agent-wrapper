@@ -23,7 +23,7 @@ from urllib.parse import urlsplit
 
 import redis
 
-from brain.meta_planner.secret_files import is_secret_path
+from brain.meta_planner.secret_files import is_secret_path, is_template
 from brain.settings_router.router import sanitize_slug
 from projects import github_cli
 from projects.git_ops import GitError, init_repo, repo_root, run_git, scrub
@@ -162,7 +162,7 @@ def _report_paths(root: Path, run_id: str) -> list[str]:
 def _secrets(path: str, data: bytes) -> list[str]:
     scanner = SecretScanner()
     scanner.text(data.decode("utf-8", errors="replace"))
-    named = ["file name that often holds secrets"] if is_secret_path(path) else []
+    named = ["file name that often holds secrets"] if is_secret_path(path) and not is_template(path) else []
     return sorted({finding.kind for finding in scanner.findings}) + named
 
 
@@ -274,8 +274,8 @@ def preview_push(client: redis.Redis, run_id: str, project_root: Path) -> PushPr
     if login is not None:
         asked = [r for r in preview.remotes if r.github][:MAX_REMOTES_ASKED]
         with ThreadPoolExecutor(max_workers=MAX_REMOTES_ASKED) as pool:
-            for remote, private in zip(asked, pool.map(lambda r: github_cli.is_private(r.github or ""), asked), strict=True):
-                remote.private = private
+            for remote, info in zip(asked, pool.map(lambda r: github_cli.repo_info(r.github or ""), asked), strict=True):
+                remote.private, remote.default_branch = info
     preview.made_branch = _made_branch(preview.last, preview.branch)
     preview.files = _files(mirror, run_id, root, preview.has_commits)
     preview.suggested_repo = re.sub(r"[^A-Za-z0-9._-]+", "-", root.name).strip("-.") or "project"
@@ -467,7 +467,7 @@ class _Push:
             raise GitError("A pull request needs a remote on GitHub.")
         title, _, body = self.record.message.partition("\n")
         self.record.pull_request_url = github_cli.create_pull_request(
-            remote.github, head=self.record.branch or "", base=self.record.base, title=title, body=body.strip()
+            remote.github, head=self.record.branch or "", base=self.record.pull_request_into or self.record.base, title=title, body=body.strip()
         )
         self.did("pull_request")
 
@@ -564,10 +564,14 @@ def _prepare(mirror: Mirror, run_id: str, root: Path, request: PushRequest) -> t
     if branch is not None:
         _check_nesting(branch, heads)
     if request.pull_request and not heads:
-        raise PushRefusedError("That repo is empty, so there is nothing to open a pull request against yet.")
-    base = record.base or _branch(root)
-    if request.pull_request and base not in heads:
-        raise PushRefusedError(f"{base} isn't on {remote.name}, so a pull request has nothing to go into.")
+        raise PushRefusedError("That repo is empty, so there is nothing to open a pull request against yet. Untick it to push anyway.")
+    if request.pull_request:
+        # The repo's main branch, or else the branch the new one came from.
+        _, default = github_cli.repo_info(remote.github or "")
+        base = default if default in heads else record.base or _branch(root)
+        if base not in heads:
+            raise PushRefusedError(f"{base} isn't on {remote.name}, so a pull request has nothing to go into. Untick it to push anyway.")
+        record.pull_request_into = base
     record.remote, record.remote_url = remote.name, remote.url
     record.push_base = has_commits and not heads and "create" in record.steps
     record.repo_url = f"https://github.com/{remote.github}" if remote.github else None

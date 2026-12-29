@@ -7,6 +7,7 @@ token, and never switches accounts.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -86,12 +87,15 @@ def clone_url(slug: str) -> str:
     return f"git@github.com:{slug}.git" if ssh else f"https://github.com/{slug}.git"
 
 
-def is_private(slug: str) -> bool | None:
+def repo_info(slug: str) -> tuple[bool | None, str | None]:
+    """`(private, default branch)`, each None when it can't be told."""
     try:
-        done = _gh("repo", "view", slug, "--json", "isPrivate", "--jq", ".isPrivate", timeout=STATUS_TIMEOUT)
-    except GitError:
-        return None
-    return {"true": True, "false": False}.get(done.stdout.strip())
+        done = _gh("repo", "view", slug, "--json", "isPrivate,defaultBranchRef", timeout=STATUS_TIMEOUT)
+        info = json.loads(done.stdout) if done.returncode == 0 else {}
+    except (GitError, ValueError):
+        return None, None
+    private, branch = info.get("isPrivate"), (info.get("defaultBranchRef") or {}).get("name")
+    return private if isinstance(private, bool) else None, branch or None
 
 
 def create_repo(slug: str, *, private: bool) -> None:

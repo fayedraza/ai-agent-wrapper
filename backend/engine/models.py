@@ -126,6 +126,14 @@ class ProposedFileView(BaseModel):
     notes: list[str] = []
     # Other proposals for the same file: only one can be applied.
     also_from: list[OtherVersion] = []
+    # The agents whose version this one corrects: it was written after
+    # seeing theirs, so it is the one to use.
+    replaces: list[str] = []
+    # The agent whose later version replaces this one.
+    replaced_by: str | None = None
+    # Why, in the words of the agent that corrected it; on both versions.
+    # None when it didn't say.
+    replaced_because: str | None = None
     content: str
     # Unified diff against the file on disk, for `changed`; None when the
     # files are too long to compare.
@@ -186,6 +194,8 @@ class PushRecord(BaseModel):
     branch: str | None = None
     # The branch the new one was made from.
     base: str | None = None
+    # The branch its pull request goes into.
+    pull_request_into: str | None = None
     message: str = ""
     files: list[str] = []
     commit: str | None = None
@@ -227,6 +237,8 @@ class PushRemote(BaseModel):
     github: str | None = None
     # None when it can't be told (not on GitHub, or `gh` can't see it).
     private: bool | None = None
+    # Where pull requests go, when it is known.
+    default_branch: str | None = None
 
 
 class GitHubAccount(BaseModel):

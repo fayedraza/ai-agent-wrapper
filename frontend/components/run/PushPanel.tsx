@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 import { isAbortError, PROJECT_CHANGED_EVENT } from "@/lib/api-fetch";
-import { previewPush, pushRun, type PushPreview, type PushRequest, type PushStep } from "@/lib/runs-api";
+import { previewPush, pushRun, type PushFile, type PushPreview, type PushRequest, type PushStep } from "@/lib/runs-api";
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "./buttons";
 
 const FOCUS =
@@ -22,6 +22,9 @@ const STEP_LABELS: Record<PushStep, string> = {
   push: "Pushed",
   pull_request: "Pull request opened",
 };
+
+/** Nothing to do for it: only listed so the run's files are complete. */
+const isCommitted = (file: PushFile) => !file.can_push && file.notes.includes("Already committed.");
 
 const count = (n: number) => (n === 1 ? "1 file" : `${n} files`);
 
@@ -54,7 +57,8 @@ function startForm(preview: PushPreview, before: Form | null): Form {
     isPrivate: before?.isPrivate ?? true,
     branch: before?.branch ?? preview.suggested_branch,
     message: before?.message ?? preview.suggested_message,
-    pullRequest: before?.pullRequest ?? false,
+    // Into an existing repo, changes go through a pull request.
+    pullRequest: before?.pullRequest ?? true,
     ticked: before
       ? new Set([...before.ticked].filter((path) => pushable.has(path)))
       : new Set(preview.files.filter((file) => file.ticked && file.secrets.length === 0).map((file) => file.path)),
@@ -75,8 +79,8 @@ const toggled = (set: ReadonlySet<string>, item: string, on: boolean) => {
  * account, repo, branch, message and every file first; nothing happens
  * before the confirm.
  */
-export default function PushPanel({ runId }: { runId: string }) {
-  const [open, setOpen] = useState(false);
+export default function PushPanel({ runId, startOpen = false }: { runId: string; startOpen?: boolean }) {
+  const [open, setOpen] = useState(startOpen);
   const [preview, setPreview] = useState<PushPreview | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -87,6 +91,9 @@ export default function PushPanel({ runId }: { runId: string }) {
   const startRef = useRef<HTMLButtonElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const messageRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (startOpen) sectionRef.current?.focus();
+  }, [startOpen]);
   // Set when a push ends: the button that had focus is gone, so the result
   // gets it as soon as it is drawn.
   const focusResult = useRef(false);
@@ -328,6 +335,9 @@ export default function PushPanel({ runId }: { runId: string }) {
     const newBranch = shown.has_commits && shown.made_branch === null;
     const branch = shown.made_branch ?? (shown.has_commits ? values.branch.trim() : (shown.branch ?? ""));
     const base = shown.branch;
+    const into = remote?.default_branch ?? base;
+    // Files of this run that would stay behind.
+    const leftOut = shown.files.filter((file) => file.kind === "written" && file.can_push && !values.ticked.has(file.path));
     // Only right after making it: the repo is still empty.
     const alsoBase = creating && newBranch;
     const canOpenPullRequest = !creating && !!remote?.github && login !== null && shown.has_commits;
@@ -350,6 +360,55 @@ export default function PushPanel({ runId }: { runId: string }) {
     const visibility = creating
       ? values.isPrivate ? "private" : "public"
       : remote?.private === true ? "private" : remote?.private === false ? "public" : null;
+
+    const committed = shown.files.filter(isCommitted);
+    const fileRow = (file: PushFile) => (
+      <li key={file.path} className="py-space-1">
+        <label className="flex items-start gap-space-2">
+          <input
+            type="checkbox"
+            aria-label={`Push ${file.path}`}
+            checked={values.ticked.has(file.path)}
+            disabled={!file.can_push}
+            onChange={(e) =>
+              change({
+                ticked: toggled(values.ticked, file.path, e.target.checked),
+                anyway: toggled(values.anyway, file.path, false),
+              })
+            }
+            className={CHECK}
+          />
+          <span className="min-w-0">
+            <span className="break-all font-mono">{file.path}</span>
+            {file.kind === "report" && <span className="text-text2 dark:text-text2-dark"> (run report)</span>}
+            {file.notes.map((note) => (
+              <span key={note} className="block">
+                {note}
+              </span>
+            ))}
+          </span>
+        </label>
+        {file.secrets.length > 0 && (
+          <div className="ml-[24px]">
+            <p className="font-semibold text-status-failed dark:text-status-failed-dark">
+              May contain a secret: {file.secrets.join(", ")}.
+            </p>
+            {values.ticked.has(file.path) && (
+              <label className="mt-space-1 flex cursor-pointer items-start gap-space-2">
+                <input
+                  type="checkbox"
+                  aria-label={`Push ${file.path} anyway`}
+                  checked={values.anyway.has(file.path)}
+                  onChange={(e) => change({ anyway: toggled(values.anyway, file.path, e.target.checked) })}
+                  className={CHECK}
+                />
+                <span>Push anyway</span>
+              </label>
+            )}
+          </div>
+        )}
+      </li>
+    );
 
     return (
       <>
@@ -376,7 +435,7 @@ export default function PushPanel({ runId }: { runId: string }) {
               name={`${id}-target`}
               checked={creating}
               disabled={login === null}
-              onChange={() => change({ target: NEW_REPO, pullRequest: false })}
+              onChange={() => change({ target: NEW_REPO })}
               className={CHECK}
             />
             <span>A new GitHub repo</span>
@@ -440,61 +499,40 @@ export default function PushPanel({ runId }: { runId: string }) {
         <fieldset disabled={working} className="mt-space-4">
           <legend className="font-semibold">Files</legend>
           <ul className="mt-space-1">
-            {shown.files.map((file) => (
-              <li key={file.path} className="py-space-1">
-                <label className="flex items-start gap-space-2">
-                  <input
-                    type="checkbox"
-                    aria-label={`Push ${file.path}`}
-                    checked={values.ticked.has(file.path)}
-                    disabled={!file.can_push}
-                    onChange={(e) =>
-                      change({
-                        ticked: toggled(values.ticked, file.path, e.target.checked),
-                        anyway: toggled(values.anyway, file.path, false),
-                      })
-                    }
-                    className={CHECK}
-                  />
-                  <span className="min-w-0">
-                    <span className="break-all font-mono">{file.path}</span>
-                    {file.kind === "report" && <span className="text-text2 dark:text-text2-dark"> (run report)</span>}
-                    {file.notes.map((note) => (
-                      <span key={note} className="block">
-                        {note}
-                      </span>
-                    ))}
-                  </span>
-                </label>
-                {file.secrets.length > 0 && (
-                  <div className="ml-[24px]">
-                    <p className="font-semibold text-status-failed dark:text-status-failed-dark">
-                      May contain a secret: {file.secrets.join(", ")}.
-                    </p>
-                    {values.ticked.has(file.path) && (
-                      <label className="mt-space-1 flex cursor-pointer items-start gap-space-2">
-                        <input
-                          type="checkbox"
-                          aria-label={`Push ${file.path} anyway`}
-                          checked={values.anyway.has(file.path)}
-                          onChange={(e) => change({ anyway: toggled(values.anyway, file.path, e.target.checked) })}
-                          className={CHECK}
-                        />
-                        <span>Push anyway</span>
-                      </label>
-                    )}
-                  </div>
-                )}
-              </li>
-            ))}
+            {shown.files.filter((file) => !isCommitted(file)).map(fileRow)}
           </ul>
+          {committed.length > 0 && (
+            <details className="mt-space-2">
+              <summary className={`cursor-pointer ${FOCUS}`}>{count(committed.length)} already committed</summary>
+              <ul className="mt-space-1">{committed.map(fileRow)}</ul>
+            </details>
+          )}
         </fieldset>
+        {leftOut.length > 0 && (
+          <div role="note" className="mt-space-4 rounded-sm border border-status-trouble px-space-3 py-space-2">
+            <p className="font-semibold">
+              {leftOut.length === 1 ? "1 file from this run won't be pushed" : `${leftOut.length} files from this run won't be pushed`}
+            </p>
+            <ul className="mt-space-1">
+              {leftOut.map((file) => (
+                <li key={file.path} className="break-words">
+                  <span className="break-all font-mono">{file.path}</span>
+                  {file.secrets.length > 0 && ` (may contain a secret: ${file.secrets.join(", ")})`}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-space-1">
+              The code on GitHub may not work without {leftOut.length === 1 ? "it" : "them"}. Tick{" "}
+              {leftOut.length === 1 ? "it" : "them"} above to include {leftOut.length === 1 ? "it" : "them"}.
+            </p>
+          </div>
+        )}
         {confirming ? (
           <div role="group" aria-label="Confirm push" className="mt-space-4">
             <p className="break-words">
               Commit {count(chosen.length)} and push to branch {branch} of {place}
               {visibility && ` (${visibility})`}
-              {values.pullRequest && canOpenPullRequest && `, then open a pull request into ${base}`}?
+              {values.pullRequest && canOpenPullRequest && `, then open a pull request into ${into}`}?
             </p>
             {alsoBase && <p className="mt-space-1">Your branch {base} goes too, as the new repo&apos;s main branch.</p>}
             {newBranch && <p className="mt-space-1">Your project then stays on {branch}.</p>}

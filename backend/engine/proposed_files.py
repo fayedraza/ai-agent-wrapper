@@ -14,7 +14,7 @@ Pure text: nothing here touches the disk or trusts a path.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .agent_call import FILE_CUT, FILE_END, FILE_START, _FENCE, _Fences, closes_fence
 
@@ -39,6 +39,37 @@ class ProposedFile:
     content: str
     complete: bool = True
     guessed: bool = False
+    # Why it replaces an earlier version, in the agent's words.
+    reason: str | None = None
+
+
+# Just before a corrected file: why it replaces the earlier version.
+_WHY = re.compile(r"^@@why:(.*)$")
+_BULLET = re.compile(r"^\s*[-*+]\s+(?:\*\*)?`([^`]+)`(?:\*\*)?\s*[:–—-]+\s*(\S.*)$")
+MAX_REASON_CHARS = 400
+
+
+def _plain(text: str) -> str | None:
+    """One line of plain text, without Markdown's marks."""
+    text = " ".join(re.sub(r"[`*]+", "", text).split())
+    if len(text) > MAX_REASON_CHARS:
+        text = f"{text[: MAX_REASON_CHARS - 1].rstrip()}…"
+    return text or None
+
+
+def described_change(text: str, path: str) -> str | None:
+    """What a reply says about its change to `path` outside the file itself:
+    the rest of a table row, or of a list item, that starts with the path."""
+    for line in without_files(text).split("\n"):
+        if line.lstrip().startswith("|"):
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if len(cells) > 1 and _clean_path(cells[0]) == path:
+                return _plain(" ".join(cells[1:]))
+        else:
+            item = _BULLET.match(line)
+            if item is not None and _clean_path(item.group(1)) == path:
+                return _plain(item.group(2))
+    return None
 
 
 def _clean_path(raw: str) -> str:
@@ -108,6 +139,10 @@ def _spans(lines: list[str]) -> list[tuple[ProposedFile, int, int]]:
         # Inside an ordinary code block it is only an example.
         if start is not None and not fences.in_code:
             file, end = _read_file(_clean_path(start.group(1)), lines, i + 1)
+            last = next((line for line in reversed(lines[:i]) if line.strip()), "")
+            why = _WHY.match(last)
+            if why is not None:
+                file = replace(file, reason=_plain(why.group(1)))
             found.append((file, i, end))
             i = end
             continue

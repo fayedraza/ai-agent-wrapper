@@ -36,7 +36,7 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "password or key",
         re.compile(
-            r"(?i)(?:password|passwd|secret|token|api[_-]?key|access[_-]?key)[\w-]{0,40}[\"']?[ \t]{0,5}[:=][ \t]{0,5}"
+            r"(?i)(?:password|passwd|secret|token(?!i[sz])|api[_-]?key|access[_-]?key)[\w-]{0,40}[\"']?[ \t]{0,5}[:=][ \t]{0,5}"
             r"(?:\"(?P<double>[^\"\n]{8,200})\"|'(?P<single>[^'\n]{8,200})'|(?P<value>[^\s\"'`,;]{8,200}))"
         ),
     ),

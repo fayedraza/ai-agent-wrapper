@@ -18,7 +18,7 @@ const run = (result: string, status = 'completed') => ({
 const WITH_FILES = '@@file: a.py\n```\nx\n```\n@@end-file';
 
 const file = (path: string, more: Record<string, unknown> = {}) => ({
-  path, agent_id: 'main', state: 'new', guessed: false, can_apply: true, ticked: true, notes: [], also_from: [],
+  path, agent_id: 'main', state: 'new', guessed: false, can_apply: true, ticked: true, notes: [], also_from: [], replaces: [], replaced_by: null, replaced_because: null,
   content: `content of ${path}\n`, diff: null, content_hash: `c-${path}`, disk_hash: null, ...more,
 });
 const review = (files: unknown[], applied: unknown[] = []) => ({ project_root: ROOT, files, applied });
@@ -97,6 +97,32 @@ test.describe('Review files', () => {
     await panel.getByRole('button', { name: 'Write 1 file…' }).click();
     await panel.getByRole('button', { name: 'Yes, write 1 file' }).click();
     await expect.poll(() => writes.map((w) => w.files.map((f) => f.agent_id))).toEqual([['other']]);
+  });
+
+  test('[P0] a corrected file is one row, ticked, with the earlier version tucked under it', async ({ page }) => {
+    const shown = review([
+      file('a.py', { ticked: false, agent_id: 'builder', also_from: [{ agent_id: 'main', path: 'a.py' }], replaced_by: 'main', replaced_because: 'It lost the last page.' }),
+      file('a.py', { also_from: [{ agent_id: 'builder', path: 'a.py' }], replaces: ['builder'] }),
+      file('b.py', { state: 'same', can_apply: false, ticked: false, notes: ['Already in the project.'] }),
+    ]);
+    const { panel, writes } = await openFiles(page, [shown], () => json(review([])));
+    await expect(panel.getByText('Corrected by main, after seeing the version from builder.')).toBeVisible();
+    await expect(panel.getByText('Choose one', { exact: false })).toHaveCount(0);
+    const later = panel.getByRole('checkbox', { name: 'Write a.py from main' });
+    const earlier = panel.getByRole('checkbox', { name: 'Write a.py from builder' });
+    await expect(later).toBeChecked();
+    await expect(earlier).toBeHidden();
+    // Files with nothing to decide are out of the way too.
+    await expect(panel.getByRole('checkbox', { name: 'Write b.py from main' })).toBeHidden();
+    await expect(panel.getByText('1 file already in the project')).toBeVisible();
+
+    await panel.getByText('Use an earlier version instead').click();
+    await expect(panel.getByText('Why it was replaced: It lost the last page.')).toBeVisible();
+    await earlier.check();
+    await expect(later).not.toBeChecked();
+    await panel.getByRole('button', { name: 'Write 1 file…' }).click();
+    await panel.getByRole('button', { name: 'Yes, write 1 file' }).click();
+    await expect.poll(() => writes.map((w) => w.files.map((f) => f.agent_id))).toEqual([['builder']]);
   });
 
   test('[P0] files that can’t be written say why and can’t be ticked', async ({ page }) => {
