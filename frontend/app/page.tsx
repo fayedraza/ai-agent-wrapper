@@ -12,7 +12,7 @@ import SettingsDrawer from "@/components/settings/SettingsDrawer";
 import RunsDrawer from "@/components/run/RunsDrawer";
 import RunStatusList from "@/components/run/RunStatusList";
 import ProposedAgentList from "@/components/task-list/ProposedAgentList";
-import { isAbortError, PROJECT_LOST_EVENT } from "@/lib/api-fetch";
+import { isAbortError, PROJECT_CHANGED_EVENT, PROJECT_LOST_EVENT } from "@/lib/api-fetch";
 import { decomposeTask, type PlannedBlueprint } from "@/lib/meta-planner-api";
 import { getCurrentProject, type CurrentProject } from "@/lib/projects-api";
 import { runHref, type RunViewMode } from "@/lib/runs-api";
@@ -111,8 +111,9 @@ function HomeContent() {
   // so the chooser comes back if it is gone.
   useEffect(() => {
     const onLost = () => setProjectAttempt((n) => n + 1);
-    window.addEventListener(PROJECT_LOST_EVENT, onLost);
-    return () => window.removeEventListener(PROJECT_LOST_EVENT, onLost);
+    const events = [PROJECT_LOST_EVENT, PROJECT_CHANGED_EVENT];
+    for (const name of events) window.addEventListener(name, onLost);
+    return () => events.forEach((name) => window.removeEventListener(name, onLost));
   }, []);
   const project = projectState.phase === "loaded" ? projectState.current.project : null;
   const projectLocked = projectState.phase === "loaded" && projectState.current.locked;

@@ -86,27 +86,57 @@ def scrub(text: str) -> str:
     return _URL_USERINFO.sub(r"\1", text)
 
 
+def _subcommand(args: tuple[str, ...]) -> str:
+    """The command in `args`, past git's own options (`-c x=y commit`)."""
+    index = 0
+    while index < len(args) and args[index].startswith("-"):
+        index += 2 if args[index] == "-c" else 1
+    return args[index] if index < len(args) else "command"
+
+
+def _stop_group(process: subprocess.Popen[str]) -> None:
+    """Stop git and what it started (hooks, ssh). Asked first, so git
+    removes its own lock files."""
+    for sig, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, 5)):
+        try:
+            os.killpg(process.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            process.communicate(timeout=wait)
+            return
+        except (subprocess.TimeoutExpired, ValueError):
+            continue
+
+
 def run_git(root: Path, *args: str, timeout: float = GIT_TIMEOUT) -> subprocess.CompletedProcess[str]:
     """Run `git -C root <args>`; the result whatever its exit code, stderr
     scrubbed. GitError when git is missing or the command times out."""
     try:
-        done = subprocess.run(
+        process = subprocess.Popen(
             ["git", "-C", str(root), *args],
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
             errors="replace",
             stdin=subprocess.DEVNULL,
             env=git_env(),
-            timeout=timeout,
             # No controlling terminal, so ssh can't ask for anything either.
             start_new_session=True,
         )
+        with process:
+            try:
+                stdout, stderr = process.communicate(timeout=timeout)
+            except BaseException:
+                _stop_group(process)
+                raise
+        done = subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
     except FileNotFoundError:
         if not git_available():
             raise GitUnavailableError(GIT_MISSING) from None
         raise GitError("That folder no longer exists.") from None
     except subprocess.TimeoutExpired:
-        raise GitError(f"git {args[0]} took longer than {int(timeout)} seconds and was stopped.") from None
+        raise GitError(f"git {_subcommand(args)} took longer than {int(timeout)} seconds and was stopped.") from None
     except OSError as exc:
         raise GitError(f"git could not be run: {exc.strerror or exc}.") from None
     done.stderr = scrub(done.stderr)

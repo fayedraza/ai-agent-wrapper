@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from brain.meta_planner.models import DagBlueprint, Node, TaskType
 from brain.meta_planner.preflight import PreflightDecision
@@ -91,6 +91,207 @@ class SaveRequest(BaseModel):
 
 class SaveResponse(BaseModel):
     folder: str
+
+
+class AppliedFile(BaseModel):
+    """A proposed file written into the project (Story 6.1), kept with the
+    run. Hashes are SHA-256 of the bytes on disk; `before` is None for a
+    file that was new."""
+
+    path: str
+    agent_id: str
+    before: str | None
+    after: str
+    at: str
+
+
+class OtherVersion(BaseModel):
+    agent_id: str
+    # Usually the same; on a Mac, `App.py` and `app.py` are one file too.
+    path: str
+
+
+class ProposedFileView(BaseModel):
+    """One file an agent proposes, compared with the project now."""
+
+    path: str
+    agent_id: str
+    state: Literal["new", "changed", "same", "incomplete", "refused"]
+    # Found by heading and code block, in a run from before Story 6.1.
+    guessed: bool = False
+    can_apply: bool
+    # Whether it starts ticked.
+    ticked: bool
+    # Why it can't be applied or starts unticked, in plain words.
+    notes: list[str] = []
+    # Other proposals for the same file: only one can be applied.
+    also_from: list[OtherVersion] = []
+    content: str
+    # Unified diff against the file on disk, for `changed`; None when the
+    # files are too long to compare.
+    diff: str | None = None
+    content_hash: str
+    # None when there is no such file.
+    disk_hash: str | None = None
+
+
+class AppliedFileView(AppliedFile):
+    # What happened to it since.
+    now: Literal["unchanged", "changed", "missing"]
+
+
+class FilesReview(BaseModel):
+    project_root: str
+    files: list[ProposedFileView]
+    applied: list[AppliedFileView]
+
+
+class FileChoice(BaseModel):
+    """A file as it was reviewed; it is written only if both still match."""
+
+    path: str
+    agent_id: str
+    content_hash: str
+    disk_hash: str | None
+
+
+class ApplyFilesRequest(BaseModel):
+    files: list[FileChoice] = Field(min_length=1, max_length=1000)
+
+
+PushStep = Literal["create", "connect", "branch", "commit", "push", "pull_request"]
+
+
+class EarlierPush(BaseModel):
+    branch: str | None = None
+    repo_url: str | None = None
+    pull_request_url: str | None = None
+
+
+class PushRecord(BaseModel):
+    """A push of a run's files (Story 6.2), kept with the run: what was
+    asked, and the steps that finished, so a retry never repeats one."""
+
+    steps: list[PushStep] = []
+    remote: str | None = None
+    # Its address and the GitHub account when it was confirmed: going on
+    # with anything else needs a new confirm.
+    remote_url: str | None = None
+    account: str | None = None
+    # The repo's page, when it is on GitHub.
+    repo_url: str | None = None
+    private: bool | None = None
+    # A repo this push created and hasn't connected yet.
+    clone_url: str | None = None
+    branch: str | None = None
+    # The branch the new one was made from.
+    base: str | None = None
+    message: str = ""
+    files: list[str] = []
+    commit: str | None = None
+    # HEAD just before committing ("" for no commit yet), so a commit whose
+    # record was lost is still recognised.
+    before_commit: str | None = None
+    # A repo made for a project with commits: its own branch goes first, so
+    # it is the repo's main one.
+    push_base: bool = False
+    wants_pull_request: bool = False
+    pull_request_url: str | None = None
+    # Why it stopped; None while it runs and once it is done.
+    error: str | None = None
+    done: bool = False
+    # The developer chose not to go on with it.
+    dropped: bool = False
+    earlier: list[EarlierPush] = []
+    at: str
+
+
+class PushFile(BaseModel):
+    path: str
+    # Written from the run, or part of its saved report.
+    kind: Literal["written", "report"]
+    can_push: bool
+    ticked: bool
+    notes: list[str] = []
+    # Kinds of likely secret in it: needs "Push anyway".
+    secrets: list[str] = []
+    # Compared again before the commit.
+    hash: str
+
+
+class PushRemote(BaseModel):
+    name: str
+    # Without any credentials.
+    url: str
+    # owner/name, when it is on GitHub.
+    github: str | None = None
+    # None when it can't be told (not on GitHub, or `gh` can't see it).
+    private: bool | None = None
+
+
+class GitHubAccount(BaseModel):
+    # The active account, or None when `gh` can't be used.
+    login: str | None = None
+    other_accounts: int = 0
+    # What to do about it, in plain words.
+    problem: str | None = None
+
+
+class PushPreview(BaseModel):
+    """Where a run's files would go. Changes nothing."""
+
+    project_root: str
+    # Why nothing can be pushed now; the rest may then be empty.
+    problem: str | None = None
+    not_a_repo: bool = False
+    # Another request is pushing this run right now.
+    running: bool = False
+    # None in a detached HEAD.
+    branch: str | None = None
+    has_commits: bool = False
+    # The commit it is at: a confirm holds only while branch and commit do.
+    head: str | None = None
+    account: GitHubAccount = GitHubAccount()
+    remotes: list[PushRemote] = []
+    files: list[PushFile] = []
+    # The branch a push that failed before its commit made: used again.
+    made_branch: str | None = None
+    suggested_repo: str = ""
+    suggested_branch: str = ""
+    suggested_message: str = ""
+    # The last push of this run, finished or not.
+    last: PushRecord | None = None
+
+
+class PushFileChoice(BaseModel):
+    path: str
+    hash: str
+    push_anyway: bool = False
+
+
+class PushRequest(BaseModel):
+    """A confirmed push; or with `resume`, the rest of one whose commit was
+    made, and everything else is ignored."""
+
+    resume: bool = False
+    # Only make a git repo of the project (Story 1.5b's `git init`).
+    init: bool = False
+    # Don't go on with an unfinished push; its commit stays.
+    drop: bool = False
+    # Exactly one of the two: a new GitHub repo's name, or a remote's.
+    new_repo: str | None = None
+    private: bool = True
+    remote: str | None = None
+    # The account shown when it was confirmed.
+    account: str | None = None
+    # The branch and commit shown when it was confirmed.
+    on_branch: str | None = None
+    head: str | None = None
+    # A new branch; None for a repo without commits.
+    branch: str | None = None
+    message: str = Field(default="", max_length=5000)
+    files: list[PushFileChoice] = Field(default=[], max_length=2000)
+    pull_request: bool = False
 
 
 class RunSummary(BaseModel):
@@ -308,6 +509,8 @@ class RunView(BaseModel):
     can_resume: bool = False
     # Why an unfinished run can't be resumed, when there is something to say.
     resume_note: str | None = None
+    # Files were written from it into the project (Story 6.1).
+    files_written: bool = False
     # The backend's clock when this view was read (ISO 8601 UTC, Story
     # 4.1c), so the page can time running calls by the backend's clock.
     # Not part of what changed: compare views with `same_as`.

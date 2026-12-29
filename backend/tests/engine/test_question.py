@@ -143,7 +143,8 @@ ANSWER = (
     "The developer answered your question.\n\n"
     "Your question:\n```\ncookie or header?\n```\n\n"
     "Their answer:\n```\nHttpOnly cookie\n```\n\n"
-    "Continue from where you stopped; don't repeat what you've written."
+    "Continue from where you stopped; don't repeat what you've written. "
+    "If you stopped inside a file, give that whole file again from its `@@file:` line."
 )
 
 

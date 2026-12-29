@@ -185,6 +185,8 @@ export interface RunView {
   can_resume?: boolean;
   /** Why an unfinished run can't be resumed, when there is something to say. */
   resume_note?: string | null;
+  /** Files were written from it into the project (Story 6.1). */
+  files_written?: boolean;
   agents: RunAgentView[];
 }
 
@@ -301,6 +303,169 @@ export async function saveRun(runId: string, hideSecrets: boolean): Promise<stri
   });
   if (!response.ok) throw new Error(await readErrorMessage(response, `Saving failed (${response.status}).`));
   return ((await response.json()) as { folder: string }).folder;
+}
+
+/** One file an agent proposes, compared with the project now (Story 6.1). */
+export interface ProposedFile {
+  path: string;
+  agent_id: string;
+  state: "new" | "changed" | "same" | "incomplete" | "refused";
+  guessed: boolean;
+  can_apply: boolean;
+  /** Whether it starts ticked. */
+  ticked: boolean;
+  /** Why it can't be written, or starts unticked. */
+  notes: string[];
+  /** Other proposals for the same file: only one can be written. */
+  also_from: { agent_id: string; path: string }[];
+  content: string;
+  /** Null when there is nothing to compare, or the files are too long to. */
+  diff: string | null;
+  content_hash: string;
+  disk_hash: string | null;
+}
+
+export interface AppliedFile {
+  path: string;
+  agent_id: string;
+  at: string;
+  /** What happened to it since. */
+  now: "unchanged" | "changed" | "missing";
+}
+
+export interface FilesReview {
+  project_root: string;
+  files: ProposedFile[];
+  applied: AppliedFile[];
+}
+
+/** Whether a finished run seems to propose files, so the review is offered:
+ * the file format, or a heading naming a path in an older run. */
+export function mayProposeFiles(run: RunView): boolean {
+  return run.agents.some(
+    ({ result }) => !!result && (/^@@file:/m.test(result) || /^#{1,6} .*`(?:[^`\s]*\.[^`\s]+|(?:[^`\s]*\/)?(?:Dockerfile|Makefile))`/m.test(result))
+  );
+}
+
+export async function reviewFiles(runId: string, signal?: AbortSignal): Promise<FilesReview> {
+  const response = await apiFetch(`${API_BASE_URL}/api/runs/${encodeURIComponent(runId)}/files`, {}, { signal });
+  if (!response.ok) throw new Error(await readErrorMessage(response, `Reading the files failed (${response.status}).`));
+  return (await response.json()) as FilesReview;
+}
+
+/** Write exactly these reviewed files into the run's project, all or none. */
+export async function writeFiles(runId: string, files: ProposedFile[]): Promise<FilesReview> {
+  const response = await apiFetch(`${API_BASE_URL}/api/runs/${encodeURIComponent(runId)}/files`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      files: files.map(({ path, agent_id, content_hash, disk_hash }) => ({ path, agent_id, content_hash, disk_hash })),
+    }),
+  });
+  if (!response.ok) throw new Error(await readErrorMessage(response, `Writing the files failed (${response.status}).`));
+  return (await response.json()) as FilesReview;
+}
+
+/** One file a push would commit (Story 6.2). */
+export interface PushFile {
+  path: string;
+  kind: "written" | "report";
+  can_push: boolean;
+  ticked: boolean;
+  notes: string[];
+  /** Kinds of likely secret in it: it needs "Push anyway". */
+  secrets: string[];
+  hash: string;
+}
+
+export type PushStep = "create" | "connect" | "branch" | "commit" | "push" | "pull_request";
+
+/** A push of the run's files, and which of its steps finished. */
+export interface PushRecord {
+  steps: PushStep[];
+  remote: string | null;
+  repo_url: string | null;
+  branch: string | null;
+  files: string[];
+  commit: string | null;
+  pull_request_url: string | null;
+  error: string | null;
+  done: boolean;
+  /** Stopped by the developer; its commit stays. */
+  dropped: boolean;
+  earlier: { branch: string | null; repo_url: string | null; pull_request_url: string | null }[];
+}
+
+export interface PushRemote {
+  name: string;
+  url: string;
+  /** owner/name, when it is on GitHub. */
+  github: string | null;
+  /** Null when it can't be told. */
+  private: boolean | null;
+}
+
+export interface PushPreview {
+  project_root: string;
+  /** Why nothing can be pushed now. */
+  problem: string | null;
+  not_a_repo: boolean;
+  running: boolean;
+  branch: string | null;
+  has_commits: boolean;
+  /** The commit it is at. */
+  head: string | null;
+  account: { login: string | null; other_accounts: number; problem: string | null };
+  remotes: PushRemote[];
+  files: PushFile[];
+  /** Made by a push that failed before its commit: used again. */
+  made_branch: string | null;
+  suggested_repo: string;
+  suggested_branch: string;
+  suggested_message: string;
+  last: PushRecord | null;
+}
+
+export type PushRequest =
+  | { init: true }
+  | { resume: true }
+  | { drop: true }
+  | {
+      new_repo: string | null;
+      private: boolean;
+      remote: string | null;
+      account: string | null;
+      /** The branch and commit that were shown. */
+      on_branch: string | null;
+      head: string | null;
+      branch: string | null;
+      message: string;
+      files: { path: string; hash: string; push_anyway: boolean }[];
+      pull_request: boolean;
+    };
+
+/** Reading asks git and `gh`; pushing also runs hooks and uploads. */
+const PUSH_READ_TIMEOUT_MS = 120_000;
+const PUSH_TIMEOUT_MS = 600_000;
+
+export async function previewPush(runId: string, signal?: AbortSignal): Promise<PushPreview> {
+  const response = await apiFetch(
+    `${API_BASE_URL}/api/runs/${encodeURIComponent(runId)}/push`,
+    {},
+    { signal, timeoutMs: PUSH_READ_TIMEOUT_MS }
+  );
+  if (!response.ok) throw new Error(await readErrorMessage(response, `Reading the project failed (${response.status}).`));
+  return (await response.json()) as PushPreview;
+}
+
+export async function pushRun(runId: string, request: PushRequest): Promise<PushPreview> {
+  const response = await apiFetch(
+    `${API_BASE_URL}/api/runs/${encodeURIComponent(runId)}/push`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request) },
+    { timeoutMs: PUSH_TIMEOUT_MS }
+  );
+  if (!response.ok) throw new Error(await readErrorMessage(response, `Pushing failed (${response.status}).`));
+  return (await response.json()) as PushPreview;
 }
 
 /** What resuming would keep and run, if the `rerun` agents run again too. */

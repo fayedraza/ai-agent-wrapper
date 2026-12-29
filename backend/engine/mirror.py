@@ -48,6 +48,8 @@ from .models import (
     TERMINAL_STATUSES,
     ActiveToolCall,
     AgentSetup,
+    AppliedFile,
+    PushRecord,
     RunAgentView,
     RunSummary,
     RunView,
@@ -142,6 +144,7 @@ _TOOL_CALLS = TypeAdapter(list[ToolCallRecord])
 _PROBLEMS = TypeAdapter(list[str])
 _UNAVAILABLE = TypeAdapter(list[UnavailableServer])
 _ACTIVE = TypeAdapter(list[ActiveToolCall])
+_APPLIED = TypeAdapter(list[AppliedFile])
 
 
 def _json_list(node: dict[str, str], name: str, adapter: TypeAdapter, run_id: str, agent_id: str) -> list:
@@ -418,6 +421,30 @@ class Mirror:
         with redis_call():
             return self._client.hget(run_key(run_id), "project_root") or None
 
+    def read_applied(self, run_id: str) -> list[AppliedFile]:
+        """The files written from this run (Story 6.1), one per path."""
+        with redis_call():
+            raw = self._client.hget(run_key(run_id), "applied_files")
+        try:
+            return _APPLIED.validate_json(raw) if raw else []
+        except ValidationError as exc:
+            raise RunCorruptError(f"Run {run_id!r} has an unreadable list of written files: {exc}") from exc
+
+    def write_applied(self, run_id: str, files: list[AppliedFile]) -> None:
+        self.write_run(run_id, applied_files=_APPLIED.dump_json(files).decode())
+
+    def read_push(self, run_id: str) -> PushRecord | None:
+        """The last push of this run's files (Story 6.2)."""
+        with redis_call():
+            raw = self._client.hget(run_key(run_id), "push")
+        try:
+            return PushRecord.model_validate_json(raw) if raw else None
+        except ValidationError as exc:
+            raise RunCorruptError(f"Run {run_id!r} has an unreadable push record: {exc}") from exc
+
+    def write_push(self, run_id: str, record: PushRecord) -> None:
+        self.write_run(run_id, push=record.model_dump_json())
+
     def list_runs(self) -> list[RunSummary]:
         """Every stored run, newest first, unreadable ones last."""
         fields = ("intent", "status", "created_at", "agents", "resumed_from", "resumed_by", "project_root")
@@ -636,6 +663,7 @@ class Mirror:
                 resumed_by=run.get("resumed_by"),
                 can_resume=unfinished and has_plan and not continued,
                 resume_note=PLAN_GONE_MESSAGE if unfinished and not has_plan and not continued else None,
+                files_written=run.get("applied_files", "[]") != "[]",
                 server_time=utc_now(),
                 agents=views,
             )
