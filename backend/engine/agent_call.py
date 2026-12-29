@@ -194,8 +194,10 @@ with the list of files already proposed. Write every file they rely on that \
 nobody proposed, each as a complete file.
 2. Go through the problems the other agents reported. For each one that \
 would make the result fail, be insecure or give wrong answers, propose a \
-complete corrected version of the file, if you were shown all of it. The \
-developer then chooses between the two versions.
+complete corrected version of the file, if you were shown all of it. On the \
+line just before its `@@file:` line, write `@@why: <reason>`: one plain \
+sentence saying what was wrong with the earlier version and what yours \
+changes. The developer sees it next to the version you replace.
 3. End with a short list: what you added, what you corrected and why, what \
 is still open, and how to try the result."""
 

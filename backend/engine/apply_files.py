@@ -47,7 +47,7 @@ from .models import (
     RunAgentView,
     RunView,
 )
-from .proposed_files import ProposedFile, guess_files, has_files, read_files
+from .proposed_files import ProposedFile, described_change, guess_files, has_files, read_files
 from .saved_runs import OUTPUT_DIR_NAME
 from .secret_scan import HIDDEN_SECRET, SecretScanner
 
@@ -323,6 +323,13 @@ def _items(run: RunView, root: Path, applied: list[AppliedFile], *, compare: boo
         for agent, file in _proposals(run)
     ]
     before = _built_on(run)
+
+    def reasons(agent_id: str, path: str) -> str | None:
+        text = next((agent.result for agent in run.agents if agent.agent_id == agent_id), None) or ""
+        given = next((file.reason for file in read_files(text) if file.path == path), None)
+        reason = given or described_change(text, path)
+        return SecretScanner().text(reason) if reason else None
+
     by_path: dict[str, list[ProposedFileView]] = {}
     for item in items:
         by_path.setdefault(_key(item.view.path), []).append(item.view)
@@ -330,7 +337,7 @@ def _items(run: RunView, root: Path, applied: list[AppliedFile], *, compare: boo
         for view in views:
             view.also_from = [OtherVersion(agent_id=o.agent_id, path=o.path) for o in views if o is not view]
         if len(views) > 1:
-            _settle_versions(views, before)
+            _settle_versions(views, before, reasons)
     # A path that is a file here and a folder there can't start ticked either.
     for view in (item.view for item in items):
         for parent in (p for p in _parents(view.path) if p in by_path):
@@ -344,7 +351,9 @@ def _items(run: RunView, root: Path, applied: list[AppliedFile], *, compare: boo
     return sorted(items, key=lambda item: order[_key(item.view.path)])
 
 
-def _settle_versions(views: list[ProposedFileView], before: dict[str, set[str]]) -> None:
+def _settle_versions(
+    views: list[ProposedFileView], before: dict[str, set[str]], reasons: Callable[[str, str], str | None]
+) -> None:
     """Of several versions of one file, the one to use is the one whose
     agent had seen all the others. Without such a one (agents that worked
     side by side), the developer chooses."""
@@ -353,6 +362,9 @@ def _settle_versions(views: list[ProposedFileView], before: dict[str, set[str]])
         usable = view.can_apply or view.state == "same"
         if usable and len({v.path for v in views}) == 1 and others <= before.get(view.agent_id, set()):
             view.replaces = sorted(others)
+            because = reasons(view.agent_id, view.path)
+            for version in views:
+                version.replaced_because = because
             for other in views:
                 if other is not view:
                     other.replaced_by, other.ticked = view.agent_id, False

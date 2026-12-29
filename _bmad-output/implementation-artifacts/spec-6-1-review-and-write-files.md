@@ -114,6 +114,7 @@ context: ['{project-root}/_bmad-output/planning-artifacts/sprint-change-proposal
 
 - 2026-12-29 (developer decision after the second real run, a research assistant; changes the "two agents, one path" row above):
   - **One row per file.** When one agent had seen all the other versions, its version is the one to use and starts ticked; the earlier ones are kept under "Use an earlier version instead". Only agents that worked side by side still leave a choice. In that run the older versions of 4 corrected files were picked, which left 5 tests failing; with the later ones 135 of 136 pass.
+  - The earlier version says why it was replaced, in the correcting agent's words: a `@@why:` line before its file, or else what its report says about that file.
   - A file as this same run wrote it can be updated without a warning.
   - A pop-up says when a watched run ends, and leads to reviewing, saving and pushing.
 

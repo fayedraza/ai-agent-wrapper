@@ -98,6 +98,35 @@ def test_a_corrected_file_is_the_one_to_use(fake_redis, project_root) -> None:
     assert not any(f.ticked for f in review_files(fake_redis, R, project_root).files)
 
 
+TABLE = """
+## Corrected
+
+| File | Change |
+|---|---|
+| `a.py` | A failed download is **retried** now. This made `test_x` fail. |
+"""
+
+
+@pytest.mark.parametrize(
+    ("text", "because"),
+    [
+        (f"@@why: It dropped the last page.\n{block('a.py', '2')}\n{TABLE}", "It dropped the last page."),
+        (f"{block('a.py', '2')}\n{TABLE}", "A failed download is retried now. This made test_x fail."),
+        (f"{block('a.py', '2')}\n- `b.py`: other\n- `a.py`: G1 is fixed.", "G1 is fixed."),
+        (f"{block('a.py', '| `a.py` | not this |')}\nDone.", None),
+    ],
+)
+def test_the_earlier_version_says_why_it_was_replaced(fake_redis, project_root, text, because) -> None:
+    plan = blueprint([agent("w", parent_id=None), agent("main", depends_on=["w"])])
+    Mirror(fake_redis).provision_run(R, "p", plan, "m", None, plan=plan, project_root=str(project_root.resolve()))
+    for name, result in (("w", block("a.py", "1")), ("main", text)):
+        Mirror(fake_redis).write_node(R, name, status="completed", result=result)
+    Mirror(fake_redis).write_run(R, status="completed")
+    old, new = review_files(fake_redis, R, project_root).files
+    assert old.replaced_by == "main" and old.replaced_because == new.replaced_because == because
+    assert "@@why" not in new.content
+
+
 def test_a_later_version_that_was_cut_off_replaces_nothing(fake_redis, project_root) -> None:
     plan = blueprint([agent("w", parent_id=None), agent("main", depends_on=["w"])])
     Mirror(fake_redis).provision_run(R, "p", plan, "m", None, plan=plan, project_root=str(project_root.resolve()))

@@ -320,6 +320,8 @@ export interface ProposedFile {
   replaces: string[];
   /** The agent whose later version replaces this one. */
   replaced_by: string | null;
+  /** Why, in the words of the agent that corrected it; null if it didn't say. */
+  replaced_because: string | null;
   content: string;
   /** Null when there is nothing to compare, or the files are too long to. */
   diff: string | null;

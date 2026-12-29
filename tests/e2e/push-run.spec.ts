@@ -184,7 +184,7 @@ test.describe('Push to GitHub', () => {
     );
     const proposed = {
       path: 'a.py', agent_id: 'main', state: 'new', guessed: false, can_apply: true, ticked: true, notes: [], also_from: [],
-      content: 'x', diff: null, content_hash: 'c', disk_hash: null, replaces: [], replaced_by: null,
+      content: 'x', diff: null, content_hash: 'c', disk_hash: null, replaces: [], replaced_by: null, replaced_because: null,
     };
     await page.route('**/api/runs/r1/files', (route: Route) =>
       route.fulfill(json({ project_root: '/work/shop', files: [proposed], applied: [] })),

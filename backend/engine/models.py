@@ -131,6 +131,9 @@ class ProposedFileView(BaseModel):
     replaces: list[str] = []
     # The agent whose later version replaces this one.
     replaced_by: str | None = None
+    # Why, in the words of the agent that corrected it; on both versions.
+    # None when it didn't say.
+    replaced_because: str | None = None
     content: str
     # Unified diff against the file on disk, for `changed`; None when the
     # files are too long to compare.

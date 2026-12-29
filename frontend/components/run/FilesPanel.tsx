@@ -83,6 +83,12 @@ function FileRow({ file, ticked, locked, onTick, children }: FileRowProps) {
             Corrected by {file.agent_id}, after seeing the version from {file.replaces.join(", ")}.
           </p>
         )}
+        {file.replaced_by !== null && (
+          <p className="mt-space-1 break-words">
+            <span className="font-semibold">Why it was replaced:</span>{" "}
+            {file.replaced_because ?? `${file.replaced_by} saw this version and wrote a corrected one, but gave no reason.`}
+          </p>
+        )}
         {file.also_from.length > 0 && file.replaces.length === 0 && file.replaced_by === null && (
           <p className="mt-space-1">
             Also proposed by{" "}
