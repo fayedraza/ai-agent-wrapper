@@ -26,7 +26,7 @@ from pathlib import Path
 import redis
 
 from brain.meta_planner.prompt_limits import MAX_EMBEDDED_CHARS, MAX_FILE_CHARS
-from brain.meta_planner.secret_files import is_secret_path
+from brain.meta_planner.secret_files import is_secret_path, is_template
 
 from .errors import (
     FileNotAllowedError,
@@ -229,7 +229,8 @@ def _built_on(run: RunView) -> dict[str, set[str]]:
     return before
 
 
-def _item(agent: RunAgentView, file: ProposedFile, root: Path, *, crowded: bool, compare: bool) -> _Item:
+def _item(agent: RunAgentView, file: ProposedFile, root: Path, *, crowded: bool, compare: bool, ours: str | None) -> _Item:
+    """`ours` is the hash of the file as this run wrote it, if it did."""
     notes: list[str] = []
     refused = path_problem(file.path)
     disk, blocked = (None, None) if refused else look(root, file.path)
@@ -266,11 +267,16 @@ def _item(agent: RunAgentView, file: ProposedFile, root: Path, *, crowded: bool,
             if not os.access(root / file.path, os.W_OK):
                 notes.append("The file there is read-only.")
             read = agent.file_fingerprints or {}
-            if file.path not in read:
+            written_by_run = ours is not None and ours == content_hash(disk or b"")
+            if written_by_run:
+                pass  # every agent's version of it is from this same run
+            elif file.path not in read:
                 notes.append("The agent didn't read the file that's there, so its version may lose content.")
             elif read[file.path] != content_hash(disk or b""):
                 notes.append("The file changed since the agent read it.")
-            if len(before) > MAX_FILE_CHARS:
+            if written_by_run:
+                pass
+            elif len(before) > MAX_FILE_CHARS:
                 notes.append("The agent saw only the start of the file that's there, so its version may lose content.")
             elif crowded and file.path in read:
                 notes.append("The agent was given a lot to read and may not have seen all of the file that's there.")
@@ -286,7 +292,7 @@ def _item(agent: RunAgentView, file: ProposedFile, root: Path, *, crowded: bool,
         broken = _syntax_problem(file.path, file.content)
         if broken:
             notes.append(broken)
-        if is_secret_path(file.path):
+        if is_secret_path(file.path) and not is_template(file.path):
             notes.append("Files with this name often hold secrets.")
         if _runs_by_itself(file.path):
             notes.append("Other tools can run this file by themselves.")
@@ -297,7 +303,7 @@ def _item(agent: RunAgentView, file: ProposedFile, root: Path, *, crowded: bool,
             state=state,
             guessed=file.guessed,
             can_apply=can_apply,
-            ticked=can_apply and state == "new" and not notes,
+            ticked=can_apply and not notes and (state == "new" or (ours is not None and ours == content_hash(disk or b""))),
             notes=notes,
             content=file.content,
             diff=diff,
@@ -308,11 +314,13 @@ def _item(agent: RunAgentView, file: ProposedFile, root: Path, *, crowded: bool,
     )
 
 
-def _items(run: RunView, root: Path, *, compare: bool = True) -> list[_Item]:
+def _items(run: RunView, root: Path, applied: list[AppliedFile], *, compare: bool = True) -> list[_Item]:
     """Every proposed file; without `compare`, no diffs are made."""
     crowded = _crowded(run, root)
+    ours = {_key(file.path): file.after for file in applied}
     items = [
-        _item(agent, file, root, crowded=agent.agent_id in crowded, compare=compare) for agent, file in _proposals(run)
+        _item(agent, file, root, crowded=agent.agent_id in crowded, compare=compare, ours=ours.get(_key(file.path)))
+        for agent, file in _proposals(run)
     ]
     before = _built_on(run)
     by_path: dict[str, list[ProposedFileView]] = {}
@@ -321,11 +329,8 @@ def _items(run: RunView, root: Path, *, compare: bool = True) -> list[_Item]:
     for views in by_path.values():
         for view in views:
             view.also_from = [OtherVersion(agent_id=o.agent_id, path=o.path) for o in views if o is not view]
-            if view.also_from:
-                view.ticked = False
-                earlier = sorted({o.agent_id for o in view.also_from} & before.get(view.agent_id, set()))
-                if earlier and view.can_apply:
-                    view.notes.append(f"This is the later version: {view.agent_id} saw the one from {', '.join(earlier)}.")
+        if len(views) > 1:
+            _settle_versions(views, before)
     # A path that is a file here and a folder there can't start ticked either.
     for view in (item.view for item in items):
         for parent in (p for p in _parents(view.path) if p in by_path):
@@ -337,6 +342,23 @@ def _items(run: RunView, root: Path, *, compare: bool = True) -> list[_Item]:
     # In the order given, with the versions of one path together.
     order = {key: index for index, key in enumerate(by_path)}
     return sorted(items, key=lambda item: order[_key(item.view.path)])
+
+
+def _settle_versions(views: list[ProposedFileView], before: dict[str, set[str]]) -> None:
+    """Of several versions of one file, the one to use is the one whose
+    agent had seen all the others. Without such a one (agents that worked
+    side by side), the developer chooses."""
+    for view in views:
+        others = {other.agent_id for other in views if other is not view}
+        usable = view.can_apply or view.state == "same"
+        if usable and len({v.path for v in views}) == 1 and others <= before.get(view.agent_id, set()):
+            view.replaces = sorted(others)
+            for other in views:
+                if other is not view:
+                    other.replaced_by, other.ticked = view.agent_id, False
+            return
+    for view in views:
+        view.ticked = False
 
 
 def _parents(path: str) -> list[str]:
@@ -368,7 +390,7 @@ def review_files(client: redis.Redis, run_id: str, project_root: Path) -> FilesR
 def _review(run: RunView, root: Path, applied: list[AppliedFile]) -> FilesReview:
     return FilesReview(
         project_root=str(root),
-        files=[item.view for item in _items(run, root)],
+        files=[item.view for item in _items(run, root, applied)],
         applied=[_applied_view(root, file) for file in applied],
     )
 
@@ -531,9 +553,9 @@ def apply_files(
     mirror = Mirror(client)
     with apply_lock:
         run = _ended_run(client, run_id)
-        chosen = _chosen(_items(run, root, compare=False), choices)
-        at = now()
         previous = mirror.read_applied(run_id)
+        chosen = _chosen(_items(run, root, previous, compare=False), choices)
+        at = now()
         applied = {_key(file.path): file for file in previous}
         for item in chosen:
             view = item.view

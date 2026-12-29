@@ -27,7 +27,7 @@ const record = (more: Record<string, unknown> = {}) => ({
   steps: ['create', 'connect', 'commit', 'push'], remote: 'origin', repo_url: 'https://github.com/dana/shop', branch: 'main',
   files: ['a.py', 'b.py'], commit: 'c', pull_request_url: null, error: null, done: true, dropped: false, earlier: [], ...more,
 });
-const origin = { name: 'origin', url: 'https://github.com/dana/shop.git', github: 'dana/shop', private: true };
+const origin = { name: 'origin', url: 'https://github.com/dana/shop.git', github: 'dana/shop', private: true, default_branch: 'main' };
 
 async function openPush(page: Page, previews: unknown[], answers: ReturnType<typeof json>[] = []) {
   const sent: Record<string, unknown>[] = [];
@@ -77,7 +77,7 @@ test.describe('Push to GitHub', () => {
     await expect(panel.getByRole('radio', { name: 'origin: dana/shop (private)' })).toBeChecked();
     await expect(panel.getByText('Commits already on this branch go along too', { exact: false })).toBeVisible();
     await panel.getByLabel('New branch, made from main').fill('run/x');
-    await panel.getByRole('checkbox', { name: 'Open a pull request' }).check();
+    await expect(panel.getByRole('checkbox', { name: 'Open a pull request' })).toBeChecked();
     await panel.getByRole('button', { name: 'Push 2 files…' }).click();
     await expect(panel.getByText('then open a pull request into main?', { exact: false })).toBeVisible();
     await expect(panel.getByText('Your project then stays on run/x.')).toBeVisible();
@@ -87,13 +87,23 @@ test.describe('Push to GitHub', () => {
   });
 
   test('[P0] a possible secret blocks until Push anyway', async ({ page }) => {
-    const files = [file('a.py'), file('k.py', { secrets: ['GitHub token'] })];
+    const files = [
+      file('a.py'), file('k.py', { secrets: ['GitHub token'] }),
+      file('old.py', { can_push: false, ticked: false, notes: ['Already committed.'] }),
+    ];
     const { panel, sent } = await openPush(page, [preview({ files })], [json(preview({ last: record(), files: [] }))]);
+    await expect(panel.getByText('1 file already committed')).toBeVisible();
+    await expect(panel.getByRole('checkbox', { name: 'Push old.py' })).toBeHidden();
     const risky = panel.getByRole('checkbox', { name: 'Push k.py', exact: true });
     await expect(risky).not.toBeChecked();
     await expect(panel.getByText('May contain a secret: GitHub token.')).toBeVisible();
+    // Said again where the push is confirmed: leaving it out can break the code.
+    const note = panel.getByRole('note');
+    await expect(note).toContainText("1 file from this run won't be pushed");
+    await expect(note).toContainText('k.py (may contain a secret: GitHub token)');
     await risky.check();
     await expect(panel.getByRole('button', { name: 'Check the files that may hold a secret' })).toBeVisible();
+    await expect(note).toHaveCount(0);
     await panel.getByRole('checkbox', { name: 'Push k.py anyway' }).check();
     await panel.getByRole('button', { name: 'Push 2 files…' }).click();
     await panel.getByRole('button', { name: 'Yes, push' }).click();
@@ -174,7 +184,7 @@ test.describe('Push to GitHub', () => {
     );
     const proposed = {
       path: 'a.py', agent_id: 'main', state: 'new', guessed: false, can_apply: true, ticked: true, notes: [], also_from: [],
-      content: 'x', diff: null, content_hash: 'c', disk_hash: null,
+      content: 'x', diff: null, content_hash: 'c', disk_hash: null, replaces: [], replaced_by: null,
     };
     await page.route('**/api/runs/r1/files', (route: Route) =>
       route.fulfill(json({ project_root: '/work/shop', files: [proposed], applied: [] })),
@@ -191,7 +201,7 @@ test.describe('Push to GitHub', () => {
     await expect(page.getByRole('button', { name: 'Push to GitHub' })).toHaveCount(0);
     await files.getByRole('button', { name: 'Write 1 file…' }).click();
     await files.getByRole('button', { name: 'Yes, write 1 file' }).click();
-    await page.getByRole('button', { name: 'Push to GitHub' }).click();
+    await files.getByRole('button', { name: 'Next: push to GitHub' }).click();
     const panel = page.getByRole('region', { name: 'Push to GitHub' });
     await panel.getByRole('button', { name: 'Push 2 files…' }).click();
     await panel.getByRole('button', { name: 'Yes, push' }).click();

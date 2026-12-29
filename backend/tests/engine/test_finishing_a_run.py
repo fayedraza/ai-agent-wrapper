@@ -10,12 +10,14 @@ import pytest
 from dynamic_tools.runtime import ToolActivity, _auth_failure
 from engine import agent_call
 from engine.agent_call import FINISH_PROMPT, build_user_message
-from engine.apply_files import review_files
+from brain.meta_planner.secret_files import is_template
+from engine.apply_files import apply_files, review_files
 from engine.mirror import Mirror
 from engine.proposed_files import read_files, without_files
+from engine.secret_scan import SecretScanner
 
 from .conftest import agent, blueprint
-from .test_apply_files import R, _run as provision
+from .test_apply_files import R, _choice, _run as provision
 from .test_engine import _run
 from .test_proposed_files import block
 
@@ -77,7 +79,7 @@ def test_a_coordinator_that_runs_first_has_nothing_to_finish(fake_redis, fake_ag
     assert FINISH_PROMPT not in fake_agent_client.calls[0]["system"]
 
 
-def test_a_corrected_file_is_marked_as_the_later_version(fake_redis, project_root) -> None:
+def test_a_corrected_file_is_the_one_to_use(fake_redis, project_root) -> None:
     provision(fake_redis, project_root, {"w": block("a.py", "1"), "main": block("a.py", "2")})
     plan = blueprint([agent("w", parent_id=None), agent("mid", depends_on=["w"]), agent("main", depends_on=["mid"])])
     Mirror(fake_redis).provision_run(R, "p", plan, "m", None, plan=plan, project_root=str(project_root.resolve()))
@@ -85,8 +87,35 @@ def test_a_corrected_file_is_marked_as_the_later_version(fake_redis, project_roo
         Mirror(fake_redis).write_node(R, name, status="completed", result=block("a.py", text))
     Mirror(fake_redis).write_run(R, status="completed")
     old, new = review_files(fake_redis, R, project_root).files
-    assert old.notes == [] and new.notes == ["This is the later version: main saw the one from w."]
-    assert not old.ticked and not new.ticked
+    assert (new.replaces, new.ticked, new.notes) == (["w"], True, [])
+    assert (old.replaced_by, old.ticked, old.can_apply) == ("main", False, True)
+    # The older one was written: the later one is still offered, ticked.
+    apply_files(fake_redis, R, project_root, [_choice(old)])
+    old, new = review_files(fake_redis, R, project_root).files
+    assert (old.state, new.state, new.ticked, new.notes) == ("same", "changed", True, [])
+    # Not over the developer's own change, though.
+    (project_root / "a.py").write_text("mine")
+    assert not any(f.ticked for f in review_files(fake_redis, R, project_root).files)
+
+
+def test_a_later_version_that_was_cut_off_replaces_nothing(fake_redis, project_root) -> None:
+    plan = blueprint([agent("w", parent_id=None), agent("main", depends_on=["w"])])
+    Mirror(fake_redis).provision_run(R, "p", plan, "m", None, plan=plan, project_root=str(project_root.resolve()))
+    for name, text in (("w", block("a.py", "1")), ("main", "@@file: a.py\n```\n2")):
+        Mirror(fake_redis).write_node(R, name, status="completed", result=text)
+    Mirror(fake_redis).write_run(R, status="completed")
+    old, cut = review_files(fake_redis, R, project_root).files
+    assert (old.replaced_by, old.can_apply, old.ticked, cut.can_apply) == (None, True, False, False)
+
+
+def test_names_and_words_that_only_look_secret() -> None:
+    for text in ("tokenize='porter unicode61'", 'tokenizer = "bert-base1"', "tokenise: 'simple mode1'"):
+        scanner = SecretScanner()
+        assert scanner.text(text) == text and scanner.findings == []
+    scanner = SecretScanner()
+    scanner.text("token = 'a1b2c3d4e5'")
+    assert scanner.findings
+    assert is_template(".env.example") and is_template("config/.env.sample") and not is_template(".env")
 
 
 def test_python_that_cant_be_parsed_is_flagged(fake_redis, project_root) -> None:

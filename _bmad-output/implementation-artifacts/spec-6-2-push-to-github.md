@@ -99,6 +99,11 @@ context: ['{project-root}/_bmad-output/planning-artifacts/sprint-change-proposal
   - `gh`'s sign-in is used only when there is one; `ssh://git@github.com` remotes are recognised.
   - Missing files are listed with the reason, and the commit message is scanned for secrets.
 
+- 2026-12-29 (developer decision after the second real run):
+  - Into an existing GitHub repo, "Open a pull request" starts ticked, and goes into the repo's main branch.
+  - Files of the run that would stay behind are named next to the push button. `index_store.py` had been held back unnoticed as a possible secret, so the code on GitHub couldn't start.
+  - The secret check no longer takes `tokenize=` for a token, nor `.env.example` for a secrets file (its content is still checked).
+
 ## Design Notes
 
 `git commit --only -- <paths>` leaves other staged changes staged. New files first need `git add -- <paths>`; if the commit fails, only those are unstaged again.

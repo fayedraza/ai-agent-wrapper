@@ -34,6 +34,15 @@ def is_secret_file(name: str) -> bool:
     return any(fnmatch.fnmatchcase(lowered, pattern) for pattern in SECRET_FILE_PATTERNS)
 
 
+# Templates people commit on purpose: names without values.
+_TEMPLATE_ENDINGS = (".example", ".sample", ".template", ".dist")
+
+
+def is_template(path: str | PurePath) -> bool:
+    """`.env.example` and the like. What is in it still counts."""
+    return PurePath(path).name.lower().endswith(_TEMPLATE_ENDINGS)
+
+
 def is_secret_path(path: str | PurePath) -> bool:
     """True when the filename matches a secret-file pattern or any directory
     segment is a known secret directory (e.g. `.ssh/config`)."""

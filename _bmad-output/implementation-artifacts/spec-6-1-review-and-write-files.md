@@ -112,6 +112,11 @@ context: ['{project-root}/_bmad-output/planning-artifacts/sprint-change-proposal
   - Review files flags Python that can't be parsed. The app still never runs the code.
   - A malformed GitHub token (answered with 400) now asks again, as a refused one does.
 
+- 2026-12-29 (developer decision after the second real run, a research assistant; changes the "two agents, one path" row above):
+  - **One row per file.** When one agent had seen all the other versions, its version is the one to use and starts ticked; the earlier ones are kept under "Use an earlier version instead". Only agents that worked side by side still leave a choice. In that run the older versions of 4 corrected files were picked, which left 5 tests failing; with the later ones 135 of 136 pass.
+  - A file as this same run wrote it can be updated without a warning.
+  - A pop-up says when a watched run ends, and leads to reviewing, saving and pushing.
+
 ## Design Notes
 
 A closing fence counts only when the next line is `@@end-file`. A new `@@file:` before that marks the earlier file incomplete.
