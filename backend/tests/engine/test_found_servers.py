@@ -212,6 +212,8 @@ def test_a_key_is_asked_for_then_reaches_only_the_server_and_never_leaves(
     assert KEY not in json.dumps({"h": fake_redis.hashes, "s": fake_redis.strings}, default=str)
     assert KEY not in TestClient(app).get(f"/api/runs/{run_id}").text
     assert KEY not in caplog.text
+    # The run is recorded as ended a moment after its agent.
+    wait_until(lambda: get_run(fake_redis, run_id).status == "completed", 20)
     folder = save_run(fake_redis, run_id, project_root, hide_secrets=False)
     for path in Path(folder).rglob("*"):
         if path.is_file():

@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from dynamic_tools import credentials, keep
 from dynamic_tools.config import load_server_configs
 from dynamic_tools.discovery import discover_servers
+from engine.mirror import Mirror
 from engine.saved_runs import save_run
 from engine.stop import give_setup
 from gateway.main import app
@@ -73,7 +74,7 @@ def finished_run_with_key(fake_redis, fake, project_root: Path, stand_in) -> str
     run_id = launch(fake_redis, fake, project_root, blueprint([found_agent()]))
     wait_until(lambda: waiting_setup(fake_redis, run_id), 15)
     give_setup(fake_redis, run_id, "a", NAME, "run", {"PTCG_API_KEY": KEY})
-    wait_until(lambda: view(fake_redis, run_id).status == "completed", 20)
+    wait_until(lambda: Mirror(fake_redis).read_run(run_id).status == "completed", 20)
     wait_until(lambda: credentials.held(run_id, (NAME, "run")) is not None, 5)
     return run_id
 
@@ -81,7 +82,9 @@ def finished_run_with_key(fake_redis, fake, project_root: Path, stand_in) -> str
 def finished_keyless_run(fake_redis, fake, project_root: Path) -> str:
     scripted(fake, ["Done."])
     run_id = launch(fake_redis, fake, project_root, blueprint([found_agent(found(needs=False))]))
-    wait_until(lambda: view(fake_redis, run_id).status == "completed", 90)
+    # The run itself, not only its agent: it is recorded as ended a moment
+    # later, and only then can its servers be kept.
+    wait_until(lambda: Mirror(fake_redis).read_run(run_id).status == "completed", 90)
     # Without this a server that failed to start shows up as "can't be kept".
     used = view(fake_redis, run_id)
     assert not used.unavailable_servers, used.server_problems
@@ -319,7 +322,7 @@ def test_a_server_that_never_started_is_not_offered(fake_redis, fake_agent_clien
     # Not finished yet: nothing offered.
     assert offers(api, run_id) == []
     give_setup(fake_redis, run_id, "a", NAME, "run", None)  # continue without it
-    wait_until(lambda: view(fake_redis, run_id).status == "completed", 15)
+    wait_until(lambda: Mirror(fake_redis).read_run(run_id).status == "completed", 15)
     assert offers(api, run_id) == []
     assert api.post(f"{base(run_id)}/{SERVER}/preview", json={"place": "local"}).status_code == 409
 
