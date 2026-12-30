@@ -338,7 +338,7 @@ def build_graph(
                 return stopped()
             results = state.get("results", {})
             # The context nodes it reports entering, in order (Story 3.4).
-            entered: list[dict[str, str]] = []
+            entered: list[dict[str, Any]] = []
 
             def on_node(node_id: str) -> None:
                 """Record a reported node. Never overwrites a final status,
@@ -347,7 +347,7 @@ def build_graph(
                     # The record is full; the current node still follows.
                     write("entered node", current_node=node_id)
                     return
-                entered.append({"node_id": node_id, "at": utc_now()})
+                entered.append({"node_id": node_id, "at": utc_now(), "tokens_before": sum(live.values()) or sum(base.values())})
                 write("entered node", current_node=node_id, entered_nodes=json.dumps(entered))
 
             last_usage_write: float | None = None

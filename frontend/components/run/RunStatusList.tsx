@@ -37,7 +37,9 @@ import TaskTypeLabel from "./TaskTypeLabel";
 import { agentTelemetry, isRunTiming, isTiming, runEndOf, runTelemetry, useNow } from "./telemetry";
 import TelemetryLine from "./TelemetryLine";
 import AgentDrawer, { type Decision } from "./AgentDrawer";
+import SummaryPanel from "./SummaryPanel";
 import { useRun } from "./useRun";
+import WrittenSoFar from "./WrittenSoFar";
 import RunDonePopup from "./RunDonePopup";
 import StatusChip, { STATUS_STYLES, type RowStatus } from "./StatusChip";
 
@@ -404,6 +406,11 @@ function RunAgentRow({
           {summary}
         </p>
         <AgentToolLine agent={agent} clockOffset={clockOffset} revoked={revoked} />
+        {/* It paused before and goes on now: what it wrote then, such as a
+            draft it asked about, would otherwise be out of reach. */}
+        {!finished && (agent.pauses?.length ?? 0) > 0 && (
+          <WrittenSoFar runId={runId} agentId={agent.agent_id} version={agent.pauses?.length ?? 0} />
+        )}
         {stop.error && !finished && (
           <p role="alert" className="mt-space-1 text-small text-status-failed dark:text-status-failed-dark">
             Not stopped. {stop.error}
@@ -506,12 +513,17 @@ export default function RunStatusList({
   // The agent whose own graph is open in the panel, and the button that
   // opened it, which gets focus back on close.
   const [graphAgentId, setGraphAgentId] = useState<string | null>(null);
+  // Whether the panel replays a finished agent's route (Story 5.2).
+  const [replaying, setReplaying] = useState(false);
   const graphOpenerRef = useRef<HTMLButtonElement | null>(null);
-  const graphAgent = mode === "list" ? run?.agents.find((agent) => agent.agent_id === graphAgentId) : undefined;
+  const graphAgent = mode === "list" || replaying ? run?.agents.find((agent) => agent.agent_id === graphAgentId) : undefined;
   // Its agent gone, the run gone, or the page moved to the canvas: closed
   // for good, so it never comes back by itself later.
   if (graphAgentId !== null && !graphAgent) setGraphAgentId(null);
-  const closeGraph = useCallback(() => setGraphAgentId(null), []);
+  const closeGraph = useCallback(() => {
+    setGraphAgentId(null);
+    setReplaying(false);
+  }, []);
 
   // Stories 3.7 and 3.8: the agent whose drawer is open, and the button
   // that opened it (none when it opened by itself). One drawer at a time;
@@ -802,6 +814,16 @@ export default function RunStatusList({
               startOpen={opened?.panel === "push"}
             />
           )}
+          <SummaryPanel
+            runId={runId}
+            run={run}
+            written={wrote}
+            onReplay={(agentId, opener) => {
+              graphOpenerRef.current = opener;
+              setReplaying(true);
+              setGraphAgentId(agentId);
+            }}
+          />
           <SavePanel key={`save:${runId}:${startKey("save")}`} runId={runId} startOpen={opened?.panel === "save"} />
         </div>
       )}
@@ -928,6 +950,7 @@ export default function RunStatusList({
         <AgentGraphPanel
           agent={graphAgent}
           runEnd={runEnd}
+          replay={replaying}
           onClose={closeGraph}
           restoreFocus={restoreGraphFocus}
           announcement={announcement}

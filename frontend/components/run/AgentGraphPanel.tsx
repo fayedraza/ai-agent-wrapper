@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 
 import AgentContextGraph from "@/components/task-list/AgentContextGraph";
 import type { RunAgentView } from "@/lib/runs-api";
+import ReplaySteps from "./ReplaySteps";
 import StatusChip from "./StatusChip";
 import { SECONDARY_BUTTON } from "./buttons";
 import { agentTelemetry, isTiming, useNow } from "./telemetry";
@@ -24,6 +25,9 @@ interface AgentGraphPanelProps {
   restoreFocus: () => void;
   /** Read out politely, e.g. an agent that needs a decision (Story 3.7). */
   announcement?: string;
+  /** The finished run's route, step by step (Story 5.2): numbered in the
+   * order the agent really went, not the planned one. */
+  replay?: boolean;
 }
 
 /**
@@ -38,7 +42,9 @@ export default function AgentGraphPanel({
   onClose,
   restoreFocus,
   announcement = "",
+  replay = false,
 }: AgentGraphPanelProps) {
+  const taken = [...new Set((agent.entered_nodes ?? []).map((step) => step.node_id))];
   const rootRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -113,10 +119,15 @@ export default function AgentGraphPanel({
         <div className="flex items-start justify-between gap-space-3 border-b border-black/5 px-space-5 py-space-4 dark:border-white/10">
           <div className="min-w-0">
             <h2 id={HEADING_ID} className="break-words text-heading-sm font-bold text-text1 dark:text-text1-dark">
-              Context graph: {agent.agent_id}
+              {replay ? "Replay" : "Context graph"}: {agent.agent_id}
             </h2>
             <div className="mt-space-1 flex flex-wrap items-center gap-space-2 text-small text-text2 dark:text-text2-dark">
               <StatusChip status={agent.status ?? "planned"} />
+              {replay && (
+                <span className="rounded-full border border-accent px-space-2 py-[2px] text-label font-bold text-accent">
+                  Replay: what happened, not live
+                </span>
+              )}
               <span className="min-w-0 break-words">{agent.responsibility}</span>
             </div>
             <TelemetryLine telemetry={telemetry} testId="panel-telemetry" />
@@ -126,10 +137,11 @@ export default function AgentGraphPanel({
           </button>
         </div>
         <div className="flex-1 overflow-y-auto px-space-5 py-space-4">
+          {replay && <ReplaySteps agent={agent} />}
           <AgentContextGraph
             agentId={agent.agent_id}
             nodes={agent.nodes}
-            flightPath={agent.flight_path}
+            flightPath={replay && taken.length > 0 ? taken : agent.flight_path}
             tall
             progress={{
               status: agent.status,

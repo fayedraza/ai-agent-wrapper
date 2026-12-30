@@ -120,7 +120,7 @@ from engine.errors import (
     PushFailedError,
     PushRefusedError,
 )
-from engine.apply_files import apply_files, review_files
+from engine.apply_files import apply_files, list_changes, review_files
 from engine.git_state import current_branch
 from engine.push_run import preview_push, push_run
 from engine.mirror import CHECKPOINT_TTL_SECONDS, Mirror
@@ -131,6 +131,8 @@ from engine.models import (
     PlannedBlueprint,
     PushPreview,
     PushRequest,
+    RunChanges,
+    WrittenText,
     ResumePreview,
     ResumeRequest,
     RevokeResult,
@@ -1339,6 +1341,24 @@ def create_files(
     """Story 6.1: write the chosen files into the run's own project, all or
     none. Never commits."""
     return apply_files(redis_client, run_id, run_project(redis_client, run_id), payload.files)
+
+
+@app.get("/api/runs/{run_id}/changes", response_model=RunChanges, dependencies=[Depends(to_this_machine)])
+def read_changes(run_id: str = Depends(open_run), redis_client: redis.Redis = Depends(get_redis)) -> RunChanges:
+    """Story 5.3: the files the run wrote, against what is on disk now."""
+    return list_changes(redis_client, run_id, run_project(redis_client, run_id))
+
+
+@app.get(
+    "/api/runs/{run_id}/agents/{agent_id}/written", response_model=WrittenText, dependencies=[Depends(to_this_machine)]
+)
+def read_written(agent_id: str, run_id: str = Depends(open_run), redis_client: redis.Redis = Depends(get_redis)) -> WrittenText:
+    """Everything an agent wrote up to its last pause, or its result: a
+    draft stays readable after its question was answered."""
+    if all(agent.agent_id != agent_id for agent in get_run(redis_client, run_id).agents):
+        raise RunNotFoundError(f"Run {run_id!r} has no agent {agent_id!r}.")
+    node = Mirror(redis_client).read_node(run_id, agent_id)
+    return WrittenText(text=node.get("result") or node.get("kept_text") or "")
 
 
 @app.get("/api/runs/{run_id}/push", response_model=PushPreview, dependencies=[Depends(to_this_machine)])

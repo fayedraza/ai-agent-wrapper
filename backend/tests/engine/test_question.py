@@ -143,6 +143,9 @@ ANSWER = (
     "The developer answered your question.\n\n"
     "Your question:\n```\ncookie or header?\n```\n\n"
     "Their answer:\n```\nHttpOnly cookie\n```\n\n"
+    "They saw everything you wrote before the question. If this answer asks for something (to see or change "
+    "a draft, or to explain), do that now and ask your question again with `@@question:`. It isn't a yes, so "
+    "don't go ahead with your own choice unless they tell you to.\n\n"
     "Continue from where you stopped; don't repeat what you've written. "
     "If you stopped inside a file, give that whole file again from its `@@file:` line."
 )
@@ -588,21 +591,20 @@ def test_the_stop_on_a_question_endpoint_stops_a_waiting_agent(fake_redis, claud
 # --- context shown with the question -------------------------------------------
 
 
-def test_the_context_is_the_last_paragraph_before_the_question() -> None:
-    text = "Set up the routes.\n\n" + "Sessions can live in a cookie or a header. " * 10
-    assert agent_call.question_context(text) == ("Sessions can live in a cookie or a header. " * 10).strip()
+def test_the_context_is_everything_written_before_the_question() -> None:
+    draft = "Here is a draft.\n\n| Tier | Points |\n|---|---|\n" + "| rare | 10 |\n" * 200 + "\nMy pick is (a)."
+    assert agent_call.question_context(f"\n{draft}\n") == draft
 
 
-def test_a_short_last_paragraph_brings_the_one_before() -> None:
-    assert agent_call.question_context("Working on auth for the shop.\n\nCookie or header?") == (
-        "Working on auth for the shop.\n\nCookie or header?"
-    )
-
-
-def test_a_long_last_paragraph_keeps_its_end() -> None:
-    context = agent_call.question_context("x" * 5_000 + " the choice is yours.")
+def test_very_long_context_keeps_its_end() -> None:
+    context = agent_call.question_context("x" * 50_000 + " the choice is yours.")
     assert len(context) <= agent_call.MAX_CONTEXT_CHARS
     assert context.startswith("…") and context.endswith("the choice is yours.")
+
+
+def test_an_answer_that_asks_for_something_is_not_a_yes() -> None:
+    message = agent_call.reply_message(agent_call.Reply("answer", "Show me the draft first", "Accept it?"))
+    assert "do that now and ask your question again" in message and "It isn't a yes" in message
 
 
 def test_no_text_means_no_context() -> None:

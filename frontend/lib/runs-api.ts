@@ -22,6 +22,9 @@ export interface EnteredNode {
   node_id: string;
   /** ISO 8601 UTC. */
   at: string;
+  /** Tokens the agent had used when it got there (Story 5.2); missing for
+   * runs from before that. */
+  tokens_before?: number | null;
 }
 
 /** One MCP tool call an agent made (Story 4.1b). Summaries are short and
@@ -402,6 +405,33 @@ export async function writeFiles(runId: string, files: ProposedFile[]): Promise<
   });
   if (!response.ok) throw new Error(await readErrorMessage(response, `Writing the files failed (${response.status}).`));
   return (await response.json()) as FilesReview;
+}
+
+/** A file the run wrote, against what is on disk now (Story 5.3). */
+export interface FileChange {
+  path: string;
+  /** Against what was there before the run's first write. */
+  operation: "created" | "modified";
+  now: "unchanged" | "changed" | "missing";
+  /** Whose version was written, then whose version that one corrected. */
+  contributors: string[];
+}
+
+export async function listChanges(runId: string, signal?: AbortSignal): Promise<FileChange[]> {
+  const response = await apiFetch(`${API_BASE_URL}/api/runs/${encodeURIComponent(runId)}/changes`, {}, { signal });
+  if (!response.ok) throw new Error(await readErrorMessage(response, `Reading the changes failed (${response.status}).`));
+  return ((await response.json()) as { changes: FileChange[] }).changes;
+}
+
+/** Everything an agent wrote up to its last pause, or its result. */
+export async function readWritten(runId: string, agentId: string, signal?: AbortSignal): Promise<string> {
+  const response = await apiFetch(
+    `${API_BASE_URL}/api/runs/${encodeURIComponent(runId)}/agents/${encodeURIComponent(agentId)}/written`,
+    {},
+    { signal }
+  );
+  if (!response.ok) throw new Error(await readErrorMessage(response, `Reading its text failed (${response.status}).`));
+  return ((await response.json()) as { text: string }).text;
 }
 
 /** One file a push would commit (Story 6.2). */

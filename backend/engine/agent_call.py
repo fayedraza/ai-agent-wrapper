@@ -161,7 +161,9 @@ something only the developer knows. If the developer's intent says they \
 haven't decided something you need, or asks you to check with them first, \
 that is such a choice: ask about it before you rely on it, even if your \
 responsibility says to decide or choose it, rather than settling it with a \
-recommendation of your own.
+recommendation of your own. The developer sees everything you wrote since \
+your last question, so put a draft you ask about in full just before the \
+question.
 
 If you are stuck for another reason (for example, the material contradicts \
 itself, or you lack the access or context you need to go on), stop instead: \
@@ -521,27 +523,18 @@ class AgentTrouble(AgentPause):
         self.reported = reported
 
 
-MAX_CONTEXT_CHARS = 1_200
-MIN_CONTEXT_CHARS = 300
+MAX_CONTEXT_CHARS = 20_000
 
 
 def question_context(text: str) -> str:
-    """What the agent wrote just before asking (Story 3.8), shown above the
-    question: its last paragraph, plus earlier ones while that is short, at
-    most `MAX_CONTEXT_CHARS`. A last paragraph longer than that keeps its
-    end. Empty when the agent wrote nothing first."""
-    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
-    context = ""
-    for paragraph in reversed(paragraphs):
-        joined = f"{paragraph}\n\n{context}" if context else paragraph
-        if len(joined) > MAX_CONTEXT_CHARS:
-            break
-        context = joined
-        if len(context) >= MIN_CONTEXT_CHARS:
-            break
-    if not context and paragraphs:
-        context = "…" + paragraphs[-1][-(MAX_CONTEXT_CHARS - 1):].lstrip()
-    return context
+    """Everything the agent wrote since it last went on, shown above its
+    question (Story 3.8): a draft it asks about is in there, not only in the
+    last lines. Past `MAX_CONTEXT_CHARS` its end is kept, and the drawer
+    offers the whole text. Empty when the agent wrote nothing first."""
+    text = text.strip()
+    if len(text) <= MAX_CONTEXT_CHARS:
+        return text
+    return "…" + text[-(MAX_CONTEXT_CHARS - 1):].lstrip()
 
 
 class AgentQuestion(AgentPause):
@@ -889,7 +882,10 @@ def reply_message(reply: Reply) -> str:
         return (
             "The developer answered your question.\n\n"
             f"Your question:\n{fence(reply.question.strip())}\n\n"
-            f"Their answer:\n{fence(reply.text.strip())}\n\n{CONTINUE}"
+            f"Their answer:\n{fence(reply.text.strip())}\n\n"
+            "They saw everything you wrote before the question. If this answer asks for something (to see or change "
+            "a draft, or to explain), do that now and ask your question again with `@@question:`. It isn't a yes, so "
+            f"don't go ahead with your own choice unless they tell you to.\n\n{CONTINUE}"
         )
     raise ValueError(f"unknown reply kind {reply.kind!r}")
 

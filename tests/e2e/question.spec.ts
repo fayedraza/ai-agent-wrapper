@@ -56,6 +56,28 @@ test.describe('Questions: answer or stop', () => {
     await expect(dialog.getByLabel('Your answer')).toBeFocused();
   });
 
+  test('[P0] a draft written before the question is shown whole, and stays readable after the answer', async ({ page }) => {
+    const draft = [
+      '## Draft rubric', 'Points per **tier**:', '', '| Tier | Points |', '|---|---|',
+      ...Array.from({ length: 60 }, (_, i) => `| tier ${i} | ${i} |`), '', '- keep `rare` low', '', '<img src=x onerror=alert(1)>', '', 'My pick is (a).',
+    ].join('\n');
+    await page.route('**/api/runs/run-1/agents/main/written', (route: Route) => route.fulfill(json({ text: draft })));
+    const live = await startRun(page, view({ main: 'executing' }, 'executing'));
+    await live.send(asking('main', { question_context: draft }));
+    const context = page.getByRole('dialog', { name: 'main' }).getByTestId('question-context');
+    await expect(context.getByRole('cell', { name: 'tier 0', exact: true })).toBeVisible();
+    await expect(context.getByRole('row')).toHaveCount(61);
+    await expect(context.getByText('My pick is (a).')).toBeVisible();
+    // Laid out, never run: what an agent writes can't become page content.
+    await expect(context.getByText('<img src=x onerror=alert(1)>')).toBeVisible();
+    await expect(context.locator('img')).toHaveCount(0);
+
+    await live.send(view({ main: 'executing' }, 'executing', { main: { pauses: [['2026-12-15T10:00:10Z', '2026-12-15T10:00:20Z']] } }));
+    await page.getByRole('dialog', { name: 'main' }).getByRole('button', { name: 'Close', exact: true }).click();
+    await row(page, 'main').getByRole('button', { name: 'Show what it has written' }).click();
+    await expect(row(page, 'main').getByRole('cell', { name: 'tier 59', exact: true })).toHaveCount(1);
+  });
+
   test('[P0] closing leaves it waiting, with a ring, the question and a Question button', async ({ page }) => {
     const live = await startRun(page, view({ main: 'executing' }, 'executing'));
     await live.send(asking());

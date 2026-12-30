@@ -11,7 +11,9 @@ import {
   stopWaitingAgent,
   type RunAgentView,
 } from "@/lib/runs-api";
+import Markdown from "./Markdown";
 import StatusChip from "./StatusChip";
+import WrittenSoFar from "./WrittenSoFar";
 import { SECONDARY_BUTTON } from "./buttons";
 import { agentStats, isTiming, NONE_YET, useNow } from "./telemetry";
 
@@ -442,6 +444,7 @@ export default function AgentDrawer({
                 <p id={`${id}-reason`} data-testid="trouble-reason" className="break-words text-small text-text1 dark:text-text1-dark">
                   {agent.trouble_reason || "It needs your decision to go on."}
                 </p>
+                <WrittenSoFar runId={runId} agentId={agent.agent_id} version={agent.pauses?.length ?? 0} />
               </section>
               {telemetry}
               {reasoning}
@@ -514,9 +517,9 @@ export default function AgentDrawer({
                     Context
                   </p>
                   {agent.question_context ? (
-                    <p className="whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-text1 dark:text-text1-dark">
-                      {agent.question_context}
-                    </p>
+                    <div className="text-[13.5px] leading-relaxed text-text1 dark:text-text1-dark">
+                      <Markdown text={agent.question_context} />
+                    </div>
                   ) : (
                     <p className="text-[13px] text-text2 dark:text-text2-dark">
                       The agent didn&apos;t write any context before asking. Its reasoning above may help.

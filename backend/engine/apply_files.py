@@ -40,11 +40,13 @@ from .models import (
     TERMINAL_STATUSES,
     AppliedFile,
     AppliedFileView,
+    FileChange,
     FileChoice,
     FilesReview,
     OtherVersion,
     ProposedFileView,
     RunAgentView,
+    RunChanges,
     RunView,
 )
 from .proposed_files import ProposedFile, described_change, guess_files, has_files, read_files
@@ -397,6 +399,27 @@ def _applied_view(root: Path, file: AppliedFile) -> AppliedFileView:
 def review_files(client: redis.Redis, run_id: str, project_root: Path) -> FilesReview:
     """What the run proposes, compared with the project now. Writes nothing."""
     return _review(_ended_run(client, run_id), project_root.resolve(), Mirror(client).read_applied(run_id))
+
+
+def list_changes(client: redis.Redis, run_id: str, project_root: Path) -> RunChanges:
+    """The files this run wrote, against what is on disk now (Story 5.3)."""
+    root = project_root.resolve()
+    run = _ended_run(client, run_id)
+    proposed: dict[str, set[str]] = {}
+    for agent, file in _proposals(run):
+        proposed.setdefault(_key(file.path), set()).add(agent.agent_id)
+    before = _built_on(run)
+    changes = []
+    for file in Mirror(client).read_applied(run_id):
+        corrected = proposed.get(_key(file.path), set()) & before.get(file.agent_id, set())
+        changes.append(
+            FileChange(
+                **_applied_view(root, file).model_dump(),
+                operation="created" if file.before is None else "modified",
+                contributors=[file.agent_id, *sorted(corrected)],
+            )
+        )
+    return RunChanges(project_root=str(root), changes=sorted(changes, key=lambda change: change.path))
 
 
 def _review(run: RunView, root: Path, applied: list[AppliedFile]) -> FilesReview:
