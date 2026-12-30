@@ -10,6 +10,8 @@ Claude Wrapper is a web app that runs on your own computer. It splits a task bet
 
 - [How it works](#how-it-works)
 - [Features](#features)
+- [Examples](#examples)
+- [How it has progressed](#how-it-has-progressed)
 - [Get started](#get-started)
 - [Good to know](#good-to-know)
 - [Development](#development)
@@ -75,6 +77,35 @@ Replay shows the steps one agent really took, with the tokens and tools of each.
 **Set up Claude Code**
 - Change your project's `.claude/` settings by describing the change, and approve it before it is saved
 - See and manage the permissions you have given
+
+## Examples
+
+Each of these was planned, written and pushed to GitHub with Claude Wrapper. The code is as the agents wrote it, problems included.
+
+| Project | What was asked for | How it stands |
+|---|---|---|
+| [pokemon-cards-scalper-detector](https://github.com/fayedraza/pokemon-cards-scalper-detector) | Score how likely each card in a Pokémon set is to be scalped, from a free card API | **Works.** 151 tests pass, and it scores real sets. One agent looked up real cards through an MCP server the app built for it. |
+| [home-search](https://github.com/fayedraza/home-search) | A front page for a home search site, checking the design first | **Works after one fix.** The version numbers in `package.json` need a space instead of a comma before `npm install`. |
+| [home-search, pull request 1](https://github.com/fayedraza/home-search/pull/1) | Add rent search to that page | **Works after the same fix.** 12 files updated, and all 58 tests pass. |
+| [teaching-assistant](https://github.com/fayedraza/teaching-assistant) | Grade student work against a rubric, with a person approving each grade | **Partly.** 145 tests pass, but grading with a real model fails until its model settings are updated. |
+| [research-assistant](https://github.com/fayedraza/research-assistant) | Answer questions from a set of papers, with citations | **Doesn't start.** One file, `index_store.py`, was left out when it was pushed. |
+
+## How it has progressed
+
+| When | What the app could do |
+|---|---|
+| September 2026 | Change Claude Code settings in plain language, manage permissions, and plan a task as a team of agents |
+| Mid-December 2026 | Run the plan: live list and canvas, stop, push on, questions, resuming and saving runs |
+| Late December 2026 | Use, find and build MCP servers; write files and push them to GitHub; summary and replay |
+
+Then real projects showed what was missing. In the order they were made:
+
+1. **teaching-assistant** was the first app pushed to GitHub. Its tests passed while real grading failed, because the agents relied on out-of-date knowledge of a model. Agents now keep such names in settings, look facts up with their tools, and end with a list of what to check.
+2. **research-assistant** was pushed without a file it needs. When agents proposed several versions of one file, it was easy to miss which to use. Each file is now one row, with the corrected version ticked and the reason it was replaced.
+3. **pokemon-cards-scalper-detector** was the first to work as pushed, and the first where an agent really used an MCP server. It also used far more tokens than estimated, so estimates now count tool calls and are fitted to real runs.
+4. **home-search** showed an agent asking before it chose a design, then a second run updating existing code. Updated files now start ticked, with lines added and removed, and an agent can't finish until you have decided.
+
+**Known problem:** agents write version limits for JavaScript projects in Python's style (`>=14.1,<15`), which `npm install` rejects.
 
 ## Get started
 
