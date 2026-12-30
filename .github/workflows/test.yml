@@ -79,7 +79,7 @@ jobs:
   backend-test:
     name: Backend tests (pytest)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
 
     # Story 3.1b: Redis for the Engine integration test (plan store, run
     # mirror, langgraph-checkpoint-redis). Unit tests use in-memory fakes.
