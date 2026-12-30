@@ -90,7 +90,7 @@ export default function PermissionGrantRow({
           type="button"
           onClick={() => onMove(OTHER_SCOPE[grant.scope])}
           disabled={disabled}
-          className="flex-shrink-0 rounded-sm border border-black/10 bg-surface px-space-3 py-[4px] text-small font-semibold text-text2 transition-colors hover:bg-bg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:opacity-50 dark:border-white/10 dark:bg-surface-dark dark:text-text2-dark dark:hover:bg-bg-dark"
+          className="flex-shrink-0 rounded-sm border border-black/10 bg-surface px-space-3 py-[4px] text-small font-semibold text-text2 transition-colors hover:bg-bg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 disabled:opacity-50 dark:border-white/10 dark:bg-surface-dark dark:text-text2-dark dark:hover:bg-bg-dark"
         >
           {moving ? "Moving…" : `Move to ${SCOPE_LABELS[OTHER_SCOPE[grant.scope]]}`}
         </button>
@@ -98,7 +98,7 @@ export default function PermissionGrantRow({
           type="button"
           onClick={onRevoke}
           disabled={disabled}
-          className="flex-shrink-0 rounded-sm border border-black/10 bg-surface px-space-3 py-[4px] text-small font-semibold text-text2 transition-colors hover:bg-bg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:opacity-50 dark:border-white/10 dark:bg-surface-dark dark:text-text2-dark dark:hover:bg-bg-dark"
+          className="flex-shrink-0 rounded-sm border border-black/10 bg-surface px-space-3 py-[4px] text-small font-semibold text-text2 transition-colors hover:bg-bg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 disabled:opacity-50 dark:border-white/10 dark:bg-surface-dark dark:text-text2-dark dark:hover:bg-bg-dark"
         >
           {revoking ? "Revoking…" : "Revoke"}
         </button>
@@ -122,14 +122,14 @@ export default function PermissionGrantRow({
             type="button"
             autoFocus
             onClick={onConfirm}
-            className="rounded-sm border border-status-failed/40 bg-surface px-space-3 py-[4px] text-small font-semibold text-[#B03A2E] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 dark:bg-surface-dark dark:text-status-failed-dark"
+            className="rounded-sm border border-status-failed/40 bg-surface px-space-3 py-[4px] text-small font-semibold text-[#B03A2E] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:bg-surface-dark dark:text-status-failed-dark"
           >
             Revoke and cut off
           </button>
           <button
             type="button"
             onClick={onCancelConfirm}
-            className="rounded-sm border border-black/10 bg-surface px-space-3 py-[4px] text-small font-semibold text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 dark:border-white/10 dark:bg-surface-dark dark:text-text2-dark"
+            className="rounded-sm border border-black/10 bg-surface px-space-3 py-[4px] text-small font-semibold text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/10 dark:bg-surface-dark dark:text-text2-dark"
           >
             Cancel
           </button>

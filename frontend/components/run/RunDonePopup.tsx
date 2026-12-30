@@ -29,7 +29,7 @@ export default function RunDonePopup({
       aria-label="What to do next"
       aria-live="polite"
       data-testid="run-done"
-      className="fixed bottom-space-5 right-space-5 z-50 w-[360px] max-w-[calc(100vw-32px)] rounded-md border border-accent bg-surface px-space-5 py-space-4 text-small text-text1 shadow-[0_8px_30px_rgba(0,0,0,.25)] dark:bg-surface-dark dark:text-text1-dark"
+      className="fixed bottom-space-5 right-space-5 z-50 w-[360px] max-w-[calc(100vw-32px)] rounded-md border border-accent-edge bg-surface px-space-5 py-space-4 text-small text-text1 shadow-[0_8px_30px_rgba(0,0,0,.25)] dark:bg-surface-dark dark:text-text1-dark"
     >
       <p className="text-[15px] font-semibold">{all ? "Your run is done" : "Your run has ended"}</p>
       <p className="mt-space-1">

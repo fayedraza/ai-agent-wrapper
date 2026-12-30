@@ -37,7 +37,7 @@ const ContextGraph = dynamic(() => import("@/components/context-graph/ContextGra
   ssr: false,
   // Holds the graph's smallest height, so little moves once it is drawn.
   loading: () => (
-    <p className="flex min-h-[220px] flex-1 items-center justify-center rounded-lg border border-[#EFE7DA] text-small text-text2 dark:border-white/10 dark:text-text2-dark">
+    <p className="flex min-h-[220px] flex-1 items-center justify-center rounded-lg border border-line text-small text-text2 dark:border-white/10 dark:text-text2-dark">
       Drawing the graph…
     </p>
   ),
@@ -260,7 +260,7 @@ export default function AgentContextGraph({
             {flightPosition !== undefined && (
               <span
                 aria-label={`Flight path position ${flightPosition}`}
-                className="absolute right-space-2 top-space-2 flex h-5 w-5 items-center justify-center rounded-full bg-accent text-label font-bold text-white"
+                className="absolute right-space-2 top-space-2 flex h-5 w-5 items-center justify-center rounded-full bg-accent text-label font-bold text-on-accent"
               >
                 {flightPosition}
               </span>

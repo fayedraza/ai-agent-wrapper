@@ -114,7 +114,7 @@ export default function AgentGraphPanel({
         aria-modal="true"
         aria-labelledby={HEADING_ID}
         data-testid="agent-graph-panel"
-        className="relative flex h-full w-full max-w-[1040px] flex-col border-l border-black/5 bg-surface shadow-[0_6px_24px_rgba(45,156,219,.10),-8px_0_32px_rgba(26,26,46,.14)] dark:border-white/10 dark:bg-surface-dark"
+        className="relative flex h-full w-full max-w-[1040px] flex-col border-l border-black/5 bg-surface shadow-[0_6px_24px_rgba(var(--theme-glow),.10),-8px_0_32px_rgba(26,26,46,.14)] dark:border-white/10 dark:bg-surface-dark"
       >
         <div className="flex items-start justify-between gap-space-3 border-b border-black/5 px-space-5 py-space-4 dark:border-white/10">
           <div className="min-w-0">
@@ -124,7 +124,7 @@ export default function AgentGraphPanel({
             <div className="mt-space-1 flex flex-wrap items-center gap-space-2 text-small text-text2 dark:text-text2-dark">
               <StatusChip status={agent.status ?? "planned"} />
               {replay && (
-                <span className="rounded-full border border-accent px-space-2 py-[2px] text-label font-bold text-accent">
+                <span className="rounded-full border border-accent-edge px-space-2 py-[2px] text-label font-bold text-accent-ink">
                   Replay: what happened, not live
                 </span>
               )}

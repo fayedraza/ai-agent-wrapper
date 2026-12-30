@@ -8,7 +8,7 @@ import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "./buttons";
 import LineCounts, { totalLines } from "./LineCounts";
 
 const FOCUS =
-  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2";
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2";
 
 const STATE_LABELS: Record<ProposedFile["state"], string> = {
   new: "New file",
@@ -318,7 +318,7 @@ export default function FilesPanel({
         id="files-panel"
         aria-label="Review files"
         hidden={!open}
-        className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent order-last w-full rounded-md border border-black/10 bg-surface px-space-5 py-space-4 text-small text-text1 dark:border-white/10 dark:bg-surface-dark dark:text-text1-dark"
+        className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge order-last w-full rounded-md border border-black/10 bg-surface px-space-5 py-space-4 text-small text-text1 dark:border-white/10 dark:bg-surface-dark dark:text-text1-dark"
       >
         {done !== null && review && (
           <p ref={doneRef} tabIndex={-1} role="status" className={`mb-space-3 font-semibold ${FOCUS}`}>

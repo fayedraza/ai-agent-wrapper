@@ -1,0 +1,100 @@
+/* Colour themes, chosen in Settings (`lib/theme.ts`). Each gives the page,
+   cards, lines and accent for light and dark; which of the two is `data-mode`,
+   chosen beside it (light unless changed). Text on `accent` uses `on-accent`
+   and the accent as text uses `accent-ink`: both are at least 4.5:1 to read.
+   Outlines and borders use `accent-edge`, at least 3:1. `accent-rim` is
+   the thin edge of a filled button. Status
+   colours are not here: they mean the same in every theme. */
+
+:root,
+[data-theme="gold"] {
+  --theme-bg: #ffffff;
+  --theme-surface: #f8f2e2;
+  --theme-line: #e0cf9f;
+  --theme-bg-dark: #17171a;
+  --theme-surface-dark: #232327;
+  --theme-accent: #ddaf34;
+  --theme-accent-rim: #a87c0f;
+  --theme-on-accent: #2b2108;
+  --theme-accent-ink: #7d5b00;
+  --theme-accent-edge: #a87c0f;
+  --theme-glow: 176, 134, 32;
+}
+
+[data-theme="green"] {
+  --theme-bg: #f3faf5;
+  --theme-surface: #ffffff;
+  --theme-line: #d5e8db;
+  --theme-bg-dark: #121c17;
+  --theme-surface-dark: #1d2b23;
+  --theme-accent: #1f7a4d;
+  --theme-accent-rim: #1f7a4d;
+  --theme-on-accent: #ffffff;
+  --theme-accent-ink: #1f7a4d;
+  --theme-accent-edge: #1f7a4d;
+  --theme-glow: 31, 122, 77;
+}
+
+[data-theme="blue"] {
+  --theme-bg: #fff8f0;
+  --theme-surface: #ffffff;
+  --theme-line: #efe7da;
+  --theme-bg-dark: #1e1b2e;
+  --theme-surface-dark: #2a2640;
+  --theme-accent: #1f7db5;
+  --theme-accent-rim: #1f7db5;
+  --theme-on-accent: #ffffff;
+  --theme-accent-ink: #1b6fa3;
+  --theme-accent-edge: #1b6fa3;
+  --theme-glow: 45, 156, 219;
+}
+
+[data-theme="purple"] {
+  --theme-bg: #faf7fe;
+  --theme-surface: #ffffff;
+  --theme-line: #e4daf2;
+  --theme-bg-dark: #1c1728;
+  --theme-surface-dark: #2a2239;
+  --theme-accent: #7446b8;
+  --theme-accent-rim: #7446b8;
+  --theme-on-accent: #ffffff;
+  --theme-accent-ink: #6b3fae;
+  --theme-accent-edge: #6b3fae;
+  --theme-glow: 116, 70, 184;
+}
+
+[data-mode="dark"],
+[data-mode="dark"] [data-theme="gold"] {
+  --theme-accent: #e2bc55;
+  --theme-accent-rim: #e2bc55;
+  --theme-on-accent: #2b2108;
+  --theme-accent-ink: #e9c96f;
+  --theme-accent-edge: #e9c96f;
+}
+
+[data-mode="dark"][data-theme="green"],
+[data-mode="dark"] [data-theme="green"] {
+  --theme-accent: #5cc792;
+  --theme-accent-rim: #5cc792;
+  --theme-on-accent: #0c2417;
+  --theme-accent-ink: #6fd3a2;
+  --theme-accent-edge: #6fd3a2;
+}
+
+[data-mode="dark"][data-theme="blue"],
+[data-mode="dark"] [data-theme="blue"] {
+  --theme-accent: #5ab8f5;
+  --theme-accent-rim: #5ab8f5;
+  --theme-on-accent: #0d2233;
+  --theme-accent-ink: #5ab8f5;
+  --theme-accent-edge: #5ab8f5;
+}
+
+[data-mode="dark"][data-theme="purple"],
+[data-mode="dark"] [data-theme="purple"] {
+  --theme-accent: #b794f0;
+  --theme-accent-rim: #b794f0;
+  --theme-on-accent: #22123d;
+  --theme-accent-ink: #c2a5f3;
+  --theme-accent-edge: #c2a5f3;
+}
