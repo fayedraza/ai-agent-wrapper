@@ -85,7 +85,7 @@ method...") without it. Fix one of:
   2. Export it in your shell before running this script:
        export ANTHROPIC_API_KEY=sk-ant-...
 
-  3. Or run 'ant auth login' instead (see README.md "Settings Router").
+  3. Or run 'ant auth login' instead (see "Get started" in README.md).
 EOF
   return 1
 }

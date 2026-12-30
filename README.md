@@ -1,71 +1,195 @@
 # Claude Wrapper
 
-A web app that replaces the terminal for AI agent orchestration and hand-off.
-See `_bmad-output/planning-artifacts/` for the PRD, Architecture spine, and
-UX design specs that govern this build.
+**Describe a task, and a team of Claude agents plans it, works on it and hands you the files, while you approve every step.**
 
-## Prerequisites
+Claude Wrapper is a web app that runs on your own computer. It splits a task between several agents, shows you what each one will read and roughly cost before it starts, lets you watch and steer them, and writes nothing into your project until you say so.
 
-- Node.js (for `frontend/`)
-- Python 3.12+ and [`uv`](https://docs.astral.sh/uv/) (for `backend/`)
-- Docker + Docker Compose (for local Redis)
+![The run canvas: finished, working and planned agents, with arrows showing who uses whose results](docs/images/readme/canvas.png)
 
-## Quick start
+<sub>Screenshots show the real app with a made-up project and figures.</sub>
 
-`scripts/dev.sh` starts Redis (best-effort), the backend, and the frontend
-together, checking `ANTHROPIC_API_KEY` up front so a missing key fails fast
-with a clear message instead of a 502 from the Settings feature:
+- [How it works](#how-it-works)
+- [Features](#features)
+- [Examples](#examples)
+- [How it has progressed](#how-it-has-progressed)
+- [Get started](#get-started)
+- [Good to know](#good-to-know)
+- [Development](#development)
+
+## How it works
+
+### 1. Describe the task and get a plan
+
+Write what you want in plain language. Claude proposes the agents: what each does, whose results it uses, and an estimate of its tokens, time and cost.
+
+![A task and the agents proposed for it, each with an estimate](docs/images/readme/plan.png)
+
+### 2. Choose what the agents may use
+
+Every file and MCP server is listed for each agent. Untick anything an agent shouldn't use, and it goes on without it.
+
+![The access checklist, with files and an MCP server ticked per agent](docs/images/readme/approve.png)
+
+### 3. Watch, answer and steer
+
+Follow the run as a list or on the canvas. When an agent needs a decision, it stops and asks. You can decide, or ask to see something first: it can't finish until you have decided.
+
+![An agent's question with three options, and buttons to decide or to ask for something first](docs/images/readme/question.png)
+
+### 4. Review the files
+
+Agents only propose files. You see what is new, what changes and by how many lines, and tick what to write. Then you can push it to GitHub, as a pull request if the repo already exists.
+
+![Proposed files with lines added and removed, and one file's changes open](docs/images/readme/review-files.png)
+
+### 5. See how it went
+
+The summary compares tokens and time with the estimate, and lists the files that changed and who wrote them.
+
+![Used against estimated tokens and time per agent, and the files changed](docs/images/readme/summary.png)
+
+Replay shows the steps one agent really took, with the tokens and tools of each.
+
+![One agent's steps in order, drawn as a route](docs/images/readme/replay.png)
+
+## Features
+
+**Plan**
+- A plan of agents that work side by side where they can, and wait for each other where they must
+- Estimates of tokens, time and cost for each agent and the whole run
+- A map of the context each agent will draw on
+
+**Stay in control**
+- Approve or reject each file and MCP server, per agent
+- Answer questions, watch an agent's reasoning, and push on or cancel one that is stuck
+- Stop one agent or the whole run, and take back access to a server during a run
+
+**Use tools (MCP)**
+- Uses the MCP servers you already set up in Claude Code
+- Finds companies' official servers when a task needs one you don't have
+- Builds a custom server with FastMCP when there is no official one, and lets you test it before a run
+
+**Keep the result**
+- Review, write and push files to a new or existing GitHub repo
+- Reopen past runs, and resume an unfinished one from the agents that finished
+- Save a run as files in your project, to share through Git
+
+**Make it yours**
+- Four color themes, in light or dark: White and gold, Green, Blue and Purple
+- The browser tab shows how a run is going: yellow while it works, a question mark when an agent asks you something, green when it is done
+
+**Set up Claude Code**
+- Change your project's `.claude/` settings by describing the change, and approve it before it is saved
+- See and manage the permissions you have given
+
+## Examples
+
+Each of these was planned, written and pushed to GitHub with Claude Wrapper. The code is as the agents wrote it, problems included.
+
+| Project | What was asked for | How it stands |
+|---|---|---|
+| [pokemon-cards-scalper-detector](https://github.com/fayedraza/pokemon-cards-scalper-detector) | Score how likely each card in a Pokémon set is to be scalped, from a free card API | **Works.** 151 tests pass, and it scores real sets. One agent looked up real cards through an MCP server the app built for it. |
+| [home-search](https://github.com/fayedraza/home-search) | A front page for a home search site, checking the design first | **Works after one fix.** The version numbers in `package.json` need a space instead of a comma before `npm install`. |
+| [home-search, pull request 1](https://github.com/fayedraza/home-search/pull/1) | Add rent search to that page | **Works after the same fix.** 12 files updated, and all 58 tests pass. |
+| [teaching-assistant](https://github.com/fayedraza/teaching-assistant) | Grade student work against a rubric, with a person approving each grade | **Partly.** 145 tests pass, but grading crashes until its model settings are updated. |
+| [research-assistant](https://github.com/fayedraza/research-assistant) | Answer questions from a set of papers, with citations | **Doesn't start.** One file, `index_store.py`, was held back from the push. |
+
+## How it has progressed
+
+| When | What the app could do |
+|---|---|
+| September 2026 | Change Claude Code settings in plain language, manage permissions, and plan a task as a team of agents |
+| Mid-December 2026 | Run the plan: live list and canvas, stop, push on, questions, resuming and saving runs |
+| Late December 2026 | Use, find and build MCP servers; write files and push them to GitHub; summary and replay |
+
+Then real projects showed what was missing:
+
+- **teaching-assistant** passed its tests, but grading would crash on a retired model. Agents now keep such names in settings, and test the code that calls outside services.
+- **research-assistant** reached GitHub without a file it needs, held back by a false alarm nobody noticed. Files left out of a push are now named beside the button.
+- **pokemon-cards-scalper-detector** worked as pushed. But an agent went ahead without an answer, and used 64 times its estimate. Agents now wait until you decide, and estimates count tool calls.
+- **home-search** couldn't be installed, because of an instruction the app gives its agents. This one is still open.
+
+**[Read the post-mortems](docs/post-mortems.md)** for what happened each time, why it wasn't caught, and what changed.
+
+## Get started
+
+You need:
+
+- [Node.js](https://nodejs.org) 20.9 or newer
+- Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/)
+- [Docker](https://www.docker.com), for the local Redis that stores runs
+- An [Anthropic API key](https://console.anthropic.com)
+- Optional: [GitHub's `gh`](https://cli.github.com), signed in, to create repos and pull requests from the app
 
 ```bash
-scripts/dev.sh            # start everything
-scripts/dev.sh --status   # check what's up
-scripts/dev.sh --stop     # stop what it started
+git clone https://github.com/fayedraza/claude-wrapper.git
+cd claude-wrapper
+cp backend/.env.example backend/.env    # then put your key in backend/.env
+scripts/dev.sh
 ```
 
-Logs land in `.dev/logs/`. See below for what it's doing step by step, or to
-run pieces individually.
+Open [http://localhost:3000](http://localhost:3000), choose a project folder, and describe a task. For a first run, pick something small and add "check with me before choosing the design" to see how questions work.
 
-## 1. Start Redis
+```bash
+scripts/dev.sh --status   # what is running
+scripts/dev.sh --stop     # stop it
+```
 
-Redis will be used at runtime as the LangGraph checkpoint store (AD-9) once
-that wiring lands in a later story — this story only provisions the local
-service. Start it via Docker Compose before running the backend:
+Logs are in `.dev/logs/`.
+
+## Good to know
+
+- **Runs cost money.** They use your API key. Small runs have used about 200,000 tokens and large ones over a million. The estimate is a guide, not a limit.
+- **Your project's files go to Claude, starting with the plan.** Planning sends your task and the start of the project's text files (up to 4,000 characters each and 60,000 in all) to the Claude API, before you approve anything. Files that usually hold secrets, such as `.env` and keys, are left out by name; a secret inside another file isn't. A run then sends the files you approve.
+- **Other services see only what they need.** Tool requests go to the MCP servers you approve, and looking for a server contacts the public MCP Registry. Runs are stored on your computer.
+- **Generated code isn't tested for you.** Claude Wrapper doesn't run what the agents write. Install it, run it and read it before you rely on it.
+- **It is made for one person on one computer.** There are no accounts, so don't put it on a public server.
+- **Signing in to a hosted MCP server in the browser is new** and has had little use with real services.
+
+## Development
+
+| Folder | What is in it |
+|---|---|
+| `frontend/` | The web app: Next.js 16, React, TypeScript, Tailwind CSS |
+| `backend/gateway/` | The API: FastAPI |
+| `backend/brain/` | Planning, estimates, permissions and settings |
+| `backend/engine/` | Running agents: LangGraph, live updates, saved runs, files, pushing |
+| `backend/dynamic_tools/` | MCP servers: finding, building, signing in |
+| `backend/projects/` | Choosing a project, Git and GitHub |
+| `tests/` | Browser tests: Playwright |
+| `_bmad-output/` | Requirements, architecture, design and a spec per story |
+
+### Run the parts yourself
 
 ```bash
 docker compose up -d redis
-```
 
-Verify it's up (if `redis-cli` isn't installed locally, run it inside the
-container instead):
-
-```bash
-redis-cli -h localhost -p 6379 ping
-# or: docker compose exec redis redis-cli ping
-# -> PONG
-```
-
-To stop it:
-
-```bash
-docker compose down
-```
-
-## 2. Backend (FastAPI)
-
-Install dependencies and run the dev server from `backend/`:
-
-```bash
 cd backend
 uv sync
-uv run uvicorn gateway.main:app --reload --timeout-graceful-shutdown 2 --port 8000
+uv run --env-file .env uvicorn gateway.main:app --reload --timeout-graceful-shutdown 2 --port 8000
+
+# in another terminal
+cd frontend
+npm install
+npm run dev
 ```
 
-Verify it's up:
+`curl -sf localhost:8000/health` answers `{"status":"ok"}` once the backend is up. Without an API key, planning and settings requests fail with an error in the app.
+
+### Tests
 
 ```bash
-curl -sf localhost:8000/health
-# -> {"status":"ok"}
+cd backend && uv run pytest
+# from the main folder
+npm install && npx playwright install chromium
+npm run test:e2e
 ```
+
+Neither calls Claude. The browser tests use the app if it is already running on ports 3000 and 8000, and start it if not.
+
+### Update the screenshots
+
+With the app running: `node scripts/readme-screenshots.mjs`. It answers every backend call with example data, so it reads and changes nothing.
 
 ### Signing in to hosted MCP servers (`CLAUDE_WRAPPER_BACKEND_PORT`)
 
@@ -81,39 +205,3 @@ differs from it.
 ```bash
 CLAUDE_WRAPPER_BACKEND_PORT=8010 uv run uvicorn gateway.main:app --port 8010
 ```
-
-### Settings Router (`/api/settings/propose`)
-
-The Settings feature classifies natural-language requests via Claude
-(`anthropic.Anthropic()`, env-based auth) and needs credentials to work
-locally. Export `ANTHROPIC_API_KEY` before starting the backend (see
-`backend/.env.example` for the variable name), or run `ant auth login`
-instead. Without either, a Settings request fails with a `502
-settings.llm_error` response — the gateway still surfaces the app's error
-envelope, not a crash, it just has no credentials to call Claude with.
-
-## 3. Frontend (Next.js)
-
-Install dependencies and run the dev server from `frontend/`:
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Then open [http://localhost:3000](http://localhost:3000).
-
-## Project layout
-
-See the Architecture spine's Source Tree
-(`_bmad-output/planning-artifacts/architecture/architecture-claude-wrapper-2026-08-30/ARCHITECTURE-SPINE.md`)
-for the full, authoritative directory map. At a glance:
-
-- `frontend/` — Next.js 16 app (TypeScript, App Router, Tailwind CSS)
-- `backend/gateway/` — FastAPI app, WebSocket/SSE handlers
-- `backend/brain/` — Settings Router + Meta-Planner (later stories)
-- `backend/engine/` — LangGraph orchestrator/workers/checkpoint (later stories)
-- `backend/dynamic_tools/` — FastMCP bridge synthesis (later stories)
-- `backend/telemetry/` — opt-in usage telemetry emission (deferred to v2)
-- `docker-compose.yml` — local Redis 8.x service
