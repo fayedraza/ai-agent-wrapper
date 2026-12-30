@@ -74,6 +74,10 @@ Replay shows the steps one agent really took, with the tokens and tools of each.
 - Reopen past runs, and resume an unfinished one from the agents that finished
 - Save a run as files in your project, to share through Git
 
+**Make it yours**
+- Four color themes, in light or dark: White and gold, Green, Blue and Purple
+- The browser tab shows how a run is going: yellow while it works, a question mark when an agent asks you something, green when it is done
+
 **Set up Claude Code**
 - Change your project's `.claude/` settings by describing the change, and approve it before it is saved
 - See and manage the permissions you have given
