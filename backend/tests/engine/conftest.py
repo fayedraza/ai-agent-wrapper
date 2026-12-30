@@ -147,6 +147,15 @@ def wait_until(condition: Callable[[], bool], seconds: float = 5.0) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _patient_server_starts(monkeypatch) -> None:
+    """Tests start real server processes. On a busy CI machine that can take
+    longer than the app allows, which isn't what they test."""
+    from dynamic_tools import runtime
+
+    monkeypatch.setattr(runtime, "START_TIMEOUT_SECONDS", 60.0)
+
+
+@pytest.fixture(autouse=True)
 def _wake_waiting_agents():
     """An agent left in trouble (Story 3.7) waits for good: stop every run
     still registered, so no thread outlives its test."""

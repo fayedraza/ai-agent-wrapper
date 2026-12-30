@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from dynamic_tools import credentials, processes, registry, runtime
 from dynamic_tools.custom import build
+from engine.runs import get_run
 from engine.saved_runs import save_run
 from engine.stop import give_setup, stop_run
 from gateway.main import app
@@ -97,6 +98,8 @@ def test_the_key_is_asked_for_and_reaches_only_the_server_and_the_api(
     assert KEY not in TestClient(app).get(f"/api/runs/{run_id}").text
     assert KEY not in TestClient(app).get("/api/runs").text
     assert KEY not in caplog.text
+    # The run is recorded as ended a moment after its agent.
+    wait_until(lambda: get_run(fake_redis, run_id).status == "completed", 30)
     folder = save_run(fake_redis, run_id, project_root, hide_secrets=False)
     for path in Path(folder).rglob("*"):
         if path.is_file():

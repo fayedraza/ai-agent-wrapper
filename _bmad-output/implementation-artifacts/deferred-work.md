@@ -222,6 +222,7 @@ Findings surfaced incidentally during review that are pre-existing or out of sco
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-3-6-stop-agent.md`
   summary: Stopping an agent must also end the tool processes it started, once agents can use MCP servers (Epic 4).
+  PLANNED: Story 4.1 (agents use the MCP servers I approve) owns this, per the approved change proposal of 2026-12-20 (`_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-20.md`).
   evidence: FR-16 and NFR-3 require no orphaned processes after a stop. Agents start none today, so Story 3.6 only closes the Claude connection. When MCP servers run per agent, tie their lifetime to the agent's `StopSignal` in `backend/engine/stop.py`, and clean up after a backend restart.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-3-4b-drawn-context-graph.md`
@@ -262,6 +263,10 @@ Findings surfaced incidentally during review that are pre-existing or out of sco
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-5-choose-project.md`
   summary: Story 1.5b, git actions in the project chooser: clone a repo into a chosen folder, a branch step for git repos (keep, switch to, or create a branch), and an option to create a repo (`git init`) for a new folder or an existing folder without git.
   evidence: Split from Story 1.5 by the developer (2026-12-20) to keep git process handling in its own review. Decisions already made: clone uses the developer's own git setup (SSH keys, credential helper) with `GIT_TERMINAL_PROMPT=0`, credentials are never asked for, stored, logged or shown; only https, ssh and user@host:path URLs; cancellable, 10-minute timeout, partial folder removed on cancel or failure, git's error shown; the branch step lists local and remote branches with the current one preselected, and switching or creating is refused while the folder has uncommitted changes (never stash, discard or commit); `git init` uses the developer's own git identity. Build right after 1.5a.
+  RESOLVED: built as Story 1.5b in PR #30 (`_bmad-output/implementation-artifacts/spec-1-5b-git-actions.md`).
+- source_spec: `_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-20.md`
+  summary: The live DAG canvas card doesn't show an agent's "context gained so far" (Story 3.3 AC); it is shown only on the per-agent context graph (Story 3.4).
+  evidence: Found by the Epic 3 audit for the 2026-12-20 change proposal. Minor and not MCP-related; Epic 3 was closed with this left open.
 - source_spec: `_bmad-output/implementation-artifacts/epic-4-context.md`
   summary: Story 4.1b, agents call the tools of their approved MCP servers: a client-side tool-use loop in the agent call, each approved server started with its agent and stopped when it finishes, fails, is cancelled or pushed past (none left after a restart, NFR-3), a cap of 50 tool calls per agent, a server that fails to start reported while the agent continues without it, credentials never sent to Claude, logged or shown, and tool calls recorded with the run.
   evidence: Split from Story 4.1 by the developer (2026-12-20) into 4.1a (real servers in planning and Pre-Flight), 4.1b and 4.1c. Decisions already made: any tool of an approved server may be called; cap 50 per agent, after which the agent is told to finish with what it has. From the Claude API reference: the API's MCP connector only reaches remote URL servers, so connect client-side through one MCP client (AD-10); use a manual tool loop (the agent call already streams markers, thinking, live tokens and stop), append each response's full content (thinking blocks included) across tool turns, `tool_choice` auto only (forced tool use is a 400 on Opus 5.5), validate each tool input before running it; Story 3.8's push and answer history must carry full content blocks, not only text. Build right after 4.1a. Tool lists in a plan are a snapshot from planning time; 4.1b must re-list the server's tools when the agent starts and reconcile with what was approved.
@@ -291,3 +296,16 @@ Findings surfaced incidentally during review that are pre-existing or out of sco
 - The second planning pass's cost (a second Claude call when found servers are offered) isn't included in the plan's estimate or shown in the UI.
 
 - **Sign-in (OAuth) for hosted MCP servers (new story, after 4.4)** — from Story 4.3d, 2026-12-22. Official hosted servers that need a browser sign-in are shown in Pre-Flight with "Needs a <domain> sign-in, which this app can't do yet" and can't be approved. Build the MCP OAuth flow (authorization-server discovery from `WWW-Authenticate`, PKCE, tokens kept in memory or the OS keychain, never in Redis, logs or Claude's context) so they can be used in a run.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-1-review-and-write-files.md`
+  summary: Writing a run's files while another run is executing in the same project gives no warning, though that run's agents may read some files before and some after the write.
+  evidence: Story 1.5b warns before switching branches in the same situation; the 6.1 spec doesn't cover it.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-1-review-and-write-files.md`
+  summary: If the backend is killed in the middle of writing a run's files, some may be written with no record, and hidden `.<id>.tmp` files stay behind.
+  evidence: All-or-nothing is kept in memory only (`apply_files._Writer`). Needs a journal that is finished or undone at the next start.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-1-review-and-write-files.md`
+  summary: The list of files written from a run is kept only in Redis, so a run reopened from its saved folder without Redis doesn't show it.
+  evidence: The 6.1 spec stores it in Redis; `saved_runs.SavedRun` has no such field. Stories 6.2 and 5.3 read the list.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-push-to-github.md`
+  summary: Several Permission Manager e2e tests (revoke, stale revoke, move to Team) fail now and then when run in parallel.
+  evidence: 1 of 30 repeats failed on 2026-12-29 both with Epic 6 and without it (b004d39). They share one settings file, so the likely cause is two requests reading and writing it at once, which could also lose a real change.

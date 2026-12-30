@@ -79,7 +79,7 @@ jobs:
   backend-test:
     name: Backend tests (pytest)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
 
     # Story 3.1b: Redis for the Engine integration test (plan store, run
     # mirror, langgraph-checkpoint-redis). Unit tests use in-memory fakes.
@@ -189,7 +189,8 @@ jobs:
   burn-in:
     name: Burn-in (flaky detection)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Five full runs of a growing suite: 300 tests take about 4 minutes each.
+    timeout-minutes: 35
     needs: e2e-test
     if: github.event_name == 'pull_request' || github.event_name == 'schedule'
 

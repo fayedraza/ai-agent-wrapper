@@ -36,7 +36,7 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "password or key",
         re.compile(
-            r"(?i)(?:password|passwd|secret|token|api[_-]?key|access[_-]?key)[\w-]{0,40}[\"']?[ \t]{0,5}[:=][ \t]{0,5}"
+            r"(?i)(?:password|passwd|secret|token(?!i[sz])|api[_-]?key|access[_-]?key)[\w-]{0,40}[\"']?[ \t]{0,5}[:=][ \t]{0,5}"
             r"(?:\"(?P<double>[^\"\n]{8,200})\"|'(?P<single>[^'\n]{8,200})'|(?P<value>[^\s\"'`,;]{8,200}))"
         ),
     ),
@@ -49,6 +49,11 @@ _PLACEHOLDER = re.compile(
 # An expression that reads it from somewhere else.
 _CODE = re.compile(r"(?i)(?:process|os|config|settings|env|self|this|secrets)\..*|[a-z_.]+\(.*")
 _EXAMPLE_PASSWORDS = frozenset({"password", "passwd", "pass", "secret", "pw"})
+
+
+# What a hidden secret is replaced with, and how to recognise it later.
+_HIDDEN = "[hidden: looks like a {kind}]"
+HIDDEN_SECRET = re.compile(r"\[hidden: looks like a [^\]\n]+\]")
 
 
 class SecretFinding(BaseModel):
@@ -96,7 +101,7 @@ class SecretScanner:
                     shown = value[: min(4, len(value) // 3)]
                     self.findings.append(SecretFinding(kind=kind, agent_id=agent_id, starts_with=shown))
                 start, end = match.start(group) - match.start(), match.end(group) - match.start()
-                return f"{match.group(0)[:start]}[hidden: looks like a {kind}]{match.group(0)[end:]}"
+                return f"{match.group(0)[:start]}{_HIDDEN.format(kind=kind)}{match.group(0)[end:]}"
 
             text = pattern.sub(replace, text)
         return text

@@ -113,12 +113,24 @@ from engine.errors import (
     RunNotSaveableError,
     SaveFailedError,
     StoreUnavailableError,
+    FileNotAllowedError,
+    FilesChangedError,
+    FilesNotReadyError,
+    FilesWriteFailedError,
+    PushFailedError,
+    PushRefusedError,
 )
+from engine.apply_files import apply_files, review_files
 from engine.git_state import current_branch
+from engine.push_run import preview_push, push_run
 from engine.mirror import CHECKPOINT_TTL_SECONDS, Mirror
 from engine.models import (
     TERMINAL_STATUSES,
+    ApplyFilesRequest,
+    FilesReview,
     PlannedBlueprint,
+    PushPreview,
+    PushRequest,
     ResumePreview,
     ResumeRequest,
     RevokeResult,
@@ -671,6 +683,40 @@ async def handle_save_failed(request: Request, exc: SaveFailedError) -> JSONResp
     )
 
 
+def _files_error(status_code: int, code: str, exc: Exception) -> JSONResponse:
+    return JSONResponse(status_code=status_code, content=ErrorEnvelope(error_code=code, message=str(exc)).model_dump())
+
+
+@app.exception_handler(FilesNotReadyError)
+async def handle_files_not_ready(request: Request, exc: FilesNotReadyError) -> JSONResponse:
+    return _files_error(409, "files.not_ready", exc)
+
+
+@app.exception_handler(FilesChangedError)
+async def handle_files_changed(request: Request, exc: FilesChangedError) -> JSONResponse:
+    return _files_error(409, "files.changed", exc)
+
+
+@app.exception_handler(FileNotAllowedError)
+async def handle_file_not_allowed(request: Request, exc: FileNotAllowedError) -> JSONResponse:
+    return _files_error(400, "files.not_allowed", exc)
+
+
+@app.exception_handler(FilesWriteFailedError)
+async def handle_files_write_failed(request: Request, exc: FilesWriteFailedError) -> JSONResponse:
+    return _files_error(500, "files.write_failed", exc)
+
+
+@app.exception_handler(PushRefusedError)
+async def handle_push_refused(request: Request, exc: PushRefusedError) -> JSONResponse:
+    return _files_error(400, "push.refused", exc)
+
+
+@app.exception_handler(PushFailedError)
+async def handle_push_failed(request: Request, exc: PushFailedError) -> JSONResponse:
+    return _files_error(502, "push.failed", exc)
+
+
 @app.exception_handler(RunNotResumableError)
 async def handle_run_not_resumable(request: Request, exc: RunNotResumableError) -> JSONResponse:
     return JSONResponse(
@@ -1219,6 +1265,13 @@ def create_run(
     return StartRunResponse(run_id=run_id)
 
 
+def to_this_machine(request: Request) -> None:
+    """Story 6.1: for a read that returns the project's own file contents:
+    403 for a Host that isn't this machine (DNS rebinding)."""
+    if not _LOCAL_HOST.fullmatch(request.headers.get("host", "").lower()):
+        raise RequestRefusedError(403, "Only this app can do that.")
+
+
 def open_run(run_id: str, redis_client: redis.Redis = Depends(get_redis)) -> str:
     """Dependency for pages about one past run: a run that is only saved in
     the current project (Story 3.11) is loaded first, then works like any
@@ -1269,6 +1322,40 @@ def create_save(
     """Story 3.11: write the run to its own project as files. Never commits."""
     project_root = run_project(redis_client, run_id)
     return SaveResponse(folder=save_run(redis_client, run_id, project_root, hide_secrets=payload.hide_secrets))
+
+
+@app.get("/api/runs/{run_id}/files", response_model=FilesReview, dependencies=[Depends(to_this_machine)])
+def read_files_review(run_id: str = Depends(open_run), redis_client: redis.Redis = Depends(get_redis)) -> FilesReview:
+    """Story 6.1: the files the run proposes, compared with its project now."""
+    return review_files(redis_client, run_id, run_project(redis_client, run_id))
+
+
+@app.post("/api/runs/{run_id}/files", response_model=FilesReview, dependencies=[Depends(from_this_app)])
+def create_files(
+    payload: ApplyFilesRequest,
+    run_id: str = Depends(open_run),
+    redis_client: redis.Redis = Depends(get_redis),
+) -> FilesReview:
+    """Story 6.1: write the chosen files into the run's own project, all or
+    none. Never commits."""
+    return apply_files(redis_client, run_id, run_project(redis_client, run_id), payload.files)
+
+
+@app.get("/api/runs/{run_id}/push", response_model=PushPreview, dependencies=[Depends(to_this_machine)])
+def read_push(run_id: str = Depends(open_run), redis_client: redis.Redis = Depends(get_redis)) -> PushPreview:
+    """Story 6.2: what a push would commit and where it would go."""
+    return preview_push(redis_client, run_id, run_project(redis_client, run_id))
+
+
+@app.post("/api/runs/{run_id}/push", response_model=PushPreview, dependencies=[Depends(from_this_app)])
+def create_push(
+    payload: PushRequest,
+    run_id: str = Depends(open_run),
+    redis_client: redis.Redis = Depends(get_redis),
+) -> PushPreview:
+    """Story 6.2: commit the confirmed files and push them, with the
+    developer's own git and `gh` sign-in."""
+    return push_run(redis_client, run_id, run_project(redis_client, run_id), payload)
 
 
 @app.get("/api/runs/{run_id}/resume", response_model=ResumePreview)

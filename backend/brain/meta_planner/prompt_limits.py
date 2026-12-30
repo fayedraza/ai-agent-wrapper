@@ -5,5 +5,7 @@ the pre-run estimate, which copies it (`estimate.py`)."""
 # Per-file cap on approved file content sent to Claude.
 MAX_FILE_CHARS = 20_000
 
-# Total cap across dependency results and file content in one prompt.
-MAX_EMBEDDED_CHARS = 120_000
+# Total cap across dependency results and file content in one prompt: about
+# 100,000 tokens. Agents give complete files (Story 6.1), so the last agent
+# of a real run needed 222,000 characters.
+MAX_EMBEDDED_CHARS = 400_000

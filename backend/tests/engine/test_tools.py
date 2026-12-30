@@ -268,7 +268,10 @@ def test_tools_not_approved_are_not_offered_and_noted(fake_redis, fake_agent_cli
     # Calling one anyway is an unknown tool: never run.
     assert "Unknown tool" in results_of(fake_agent_client.calls[1])[0]["content"]
     assert demo.calls() == []
-    assert agents["a"].server_problems == ["demo: 6 new tools not offered (not approved)"]
+    assert agents["a"].server_problems == [
+        "demo: 6 new tools not offered (not approved)",
+        "demo was connected, but the agent didn't use it: its result isn't based on that service",
+    ]
 
 
 # --- stop reasons ---------------------------------------------------------------

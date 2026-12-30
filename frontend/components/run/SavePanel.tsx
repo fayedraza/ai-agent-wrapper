@@ -13,10 +13,14 @@ function formatBytes(bytes: number): string {
 /**
  * Save a finished run as files in the project (Story 3.11): shows the folder,
  * the files and anything that looks like a secret before writing. The app
- * never commits them; that is left to the user.
+ * never commits them here; pushing is its own step (Story 6.2).
  */
-export default function SavePanel({ runId }: { runId: string }) {
-  const [open, setOpen] = useState(false);
+export default function SavePanel({ runId, startOpen = false }: { runId: string; startOpen?: boolean }) {
+  const [open, setOpen] = useState(startOpen);
+  const sectionRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (startOpen) sectionRef.current?.focus();
+  }, [startOpen]);
   const [preview, setPreview] = useState<SavePreview | null>(null);
   const [hideSecrets, setHideSecrets] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -73,6 +77,8 @@ export default function SavePanel({ runId }: { runId: string }) {
         {open ? "Close save" : "Save run"}
       </button>
       <section
+        ref={sectionRef}
+        tabIndex={-1}
         id="save-panel"
         aria-label="Save run"
         hidden={!open}

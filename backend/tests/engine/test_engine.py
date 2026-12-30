@@ -14,7 +14,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from brain.claude_model import ResolvedModel
 from brain.meta_planner.preflight import PreflightDecision, build_checklist
-from engine.agent_call import MAX_EMBEDDED_CHARS, MAX_FILE_CHARS, MAX_TOKENS, fence
+from engine import agent_call
+from engine.agent_call import MAX_FILE_CHARS, MAX_TOKENS, fence
 from engine.dispatch import settle_unfinished
 from engine.errors import PlanNotFoundError, RunCorruptError, RunNotFoundError, StoreUnavailableError
 from engine.mirror import Mirror
@@ -537,7 +538,8 @@ def test_fence_breaking_content_is_contained(fake_redis, fake_agent_client, proj
     assert fence("a ` b").startswith("```\n")
 
 
-def test_total_prompt_is_capped(fake_redis, fake_agent_client, project_root) -> None:
+def test_total_prompt_is_capped(fake_redis, fake_agent_client, project_root, monkeypatch) -> None:
+    monkeypatch.setattr(agent_call, "MAX_EMBEDDED_CHARS", 120_000)
     nodes = []
     for i in range(8):
         (project_root / f"f{i}.md").write_text(chr(ord("a") + i) * MAX_FILE_CHARS, encoding="utf-8")
@@ -547,7 +549,7 @@ def test_total_prompt_is_capped(fake_redis, fake_agent_client, project_root) -> 
     _run(bp, fake_redis, fake_agent_client, project_root)
 
     prompt = fake_agent_client.calls[0]["messages"][0]["content"]
-    assert len(prompt) < MAX_EMBEDDED_CHARS + 5_000
+    assert len(prompt) < 120_000 + 5_000
     assert "the prompt size limit" in prompt
     assert "### f7.md\n(not included: the prompt size limit" in prompt
 

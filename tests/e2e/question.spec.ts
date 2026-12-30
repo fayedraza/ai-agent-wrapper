@@ -374,10 +374,11 @@ test.describe('Questions: answer or stop', () => {
     await expect(page.getByRole('dialog', { name: 'Context graph: main' })).toBeVisible();
 
     await live.send(asking('docs-worker'));
+    // The update has arrived while the panel is still open.
+    await expect(row(page, 'docs-worker').getByTestId('agent-summary')).toHaveText(`Blocked on a decision: ${QUESTION}`);
     await expect(drawer(page)).toHaveCount(0);
     await page.keyboard.press('Escape');
-    await expect(drawer(page)).toHaveCount(0);
-    await expect(row(page, 'docs-worker').getByTestId('agent-summary')).toHaveText(`Blocked on a decision: ${QUESTION}`);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.getByRole('button', { name: 'Answer the question from docs-worker' }).click();
     await expect(page.getByRole('dialog', { name: 'docs-worker' })).toHaveAttribute('data-framing', 'question');
   });

@@ -13,7 +13,7 @@ This PRD is the working reference for the PM, the architecture and UX skills tha
 
 ## 1. Vision
 
-Claude Wrapper replaces the terminal for AI agent orchestration and hand-off — not for general shell use, and not the IDE. Git, test runners, debugging, and ad hoc scripts stay wherever the developer already runs them; what moves out of the terminal specifically is the back-and-forth of directing and questioning Claude's agents. Setup happens in plain language: developers describe the rules, permissions, and subagent personas they want, and the Settings Router maps that intent into a git-aware `.claude/` control center — which Claude can explain back in full whenever the user asks what's actually configured.
+Claude Wrapper replaces the terminal for AI agent orchestration and hand-off — not for general shell use, and not the IDE. Git, test runners, debugging, and ad hoc scripts stay wherever the developer already runs them (except choosing a project's repo and branch, and pushing a run's files); what moves out of the terminal specifically is the back-and-forth of directing and questioning Claude's agents. Setup happens in plain language: developers describe the rules, permissions, and subagent personas they want, and the Settings Router maps that intent into a git-aware `.claude/` control center — which Claude can explain back in full whenever the user asks what's actually configured.
 
 From there, developers submit intent and see a live graph of the plan: which subagents will run, and for the main orchestrator agent and every subagent alike, the specific context sources (MCP servers, local docs, existing Claude context) it draws from, plus the route through that context — the "flight path" — that the Meta-Planner picked to cover what's needed without burning tokens on irrelevant material. Before anything executes, the user approves exactly which files and MCP servers each agent can touch, and can add or revoke that access at any time.
 
@@ -115,6 +115,16 @@ User can open Settings at any time and see a full, current summary of everything
 
 **Consequences (testable):**
 - Summary reflects the current on-disk state of `.claude/`, not a cached snapshot.
+
+#### FR-30: Project selection
+
+The user chooses the project the app works on. Added 2026-12-20.
+
+**Consequences (testable):**
+- Planning, Settings, permissions and runs all use the chosen folder and its `.claude/`.
+- The current project is always visible, and the choice is remembered after a restart.
+- A folder that does not exist or cannot be read is refused with a clear message.
+- Switching projects does not affect a run already in progress.
 
 ### 4.2 Permission Manager
 
@@ -295,9 +305,11 @@ User can view, as its own line item in the Post-Run Audit, the tokens consumed b
 
 **Description:** When a planned task needs an external API capability no existing MCP server covers, the system generates a new, fully compliant MCP bridge for that API on-the-fly and mounts it for the requesting agent's use. A synthesized bridge goes through the same Pre-Flight Permission gate (FR-4) as a pre-provided MCP server before any agent can use it — synthesis does not bypass the security boundary described in §9.
 
+Extended 2026-12-20: agents call the tools of the MCP servers approved for them during a run (FR-27). Planning draws servers first from the user's own Claude Code configuration (FR-28), then, with opt-in, from the official MCP Registry (FR-29), and builds a custom server with FastMCP (FR-23) only when none of those supports what the task needs. Every server is labeled existing or custom and goes through the same Pre-Flight gate.
+
 #### FR-23: On-the-fly MCP bridge synthesis
 
-System can identify, during planning, that a task needs an external API capability no existing MCP server provides, and generate a fully compliant MCP bridge for that API on-the-fly.
+System can identify, during planning, that a task needs an external API capability that neither the user's configured MCP servers (FR-28) nor, if enabled, the public registry (FR-29) provides, or that they don't support well enough for the task (for example, a missing tool). The system builds a custom server with FastMCP: a fully compliant MCP bridge for that API, generated on-the-fly.
 
 **Consequences (testable):**
 - A synthesized bridge exposes the same MCP protocol surface as a pre-provided server — it is functionally indistinguishable to the agent using it.
@@ -317,6 +329,35 @@ User can interactively test and debug a synthesized MCP bridge before it execute
 
 **Consequences (testable):**
 - Debugging access is available for any synthesized bridge prior to its first use by an agent, not only after a failure.
+
+#### FR-27: MCP tool use
+
+An agent can call any tool of the MCP servers approved for it in Pre-Flight (FR-4) during a run. Each server is labeled existing or custom. Added 2026-12-20.
+
+**Consequences (testable):**
+- Only the agent a server was approved for can call that server's tools; a rejected server is never reachable.
+- Tools not declared read-only are flagged "can make changes" in the Pre-Flight checklist before approval.
+- Each tool call is shown live and recorded with its outcome; the number of calls per agent is limited.
+- A server's process runs only while its agent runs and is terminated when the agent finishes, fails, is cancelled or is pushed past (§8 Process cleanup guarantee).
+- Credentials from the user's configuration are never sent to Claude, logged, or shown in the UI.
+
+#### FR-28: Configured server discovery
+
+Planning uses the MCP servers in the user's Claude Code configuration (the project's `.mcp.json` and the user's user and local configuration) and never invents servers. Added 2026-12-20.
+
+**Consequences (testable):**
+- A plan proposes only servers on that list; no plan names a server that doesn't exist.
+- Each one appears in the Pre-Flight checklist labeled "existing: your server", with its tools listed.
+
+#### FR-29: Public server discovery
+
+Unless the user turns it off, planning searches the official MCP Registry for a server with a capability none of the user's own servers has. Added 2026-12-20.
+
+**Consequences (testable):**
+- Registry search is on by default and can be turned off in Settings (developer decision, 2026-12-21). Only short capability keywords are sent — never the user's intent text, file names or code.
+- Matches appear in the Pre-Flight checklist labeled "existing: found online, not installed", always unticked, with publisher, source repository, how it runs and the credentials it needs.
+- An approved match is used at the exact version shown, for that run only; keeping it is a separate user action.
+- If the registry is unreachable, planning continues without it and says so.
 
 ### 4.9 Usage Telemetry (opt-in)
 
@@ -351,8 +392,26 @@ User can save a run in the project under `claude-wrapper-output/`, with an index
 
 **Consequences (testable):**
 - Saved files are readable without the app, and can be reopened or resumed by someone else without access to the original Redis data.
-- The user sees what will be written before it is saved. The app never commits or pushes.
+- The user sees what will be written before it is saved. Saving never commits or pushes; pushing is a separate, confirmed action (FR-34).
 - A saved run opened from someone else is validated as untrusted input and carries no approvals with it.
+
+#### FR-33: Apply proposed files
+
+After a run, the user can review the files its agents propose and write the approved ones into the project. Added 2026-12-28.
+
+**Consequences (testable):**
+- Nothing is written until the user confirms, and only the files they ticked are written, all or none.
+- Agents never write project files themselves.
+- Paths outside the project, links, Git's own files, `.claude/` and saved runs are refused.
+
+#### FR-34: Push to GitHub
+
+The user can commit the applied files and push them to a new or existing GitHub repo, on explicit confirmation, with their own git setup. Added 2026-12-28.
+
+**Consequences (testable):**
+- The account, repo, visibility, branch, message and every file are shown first; only those files are committed.
+- The app never asks for, stores, logs or shows a GitHub credential, and never force-pushes.
+- Files that look like they hold a secret are not pushed unless the user says so for each one.
 
 ## 5. Non-Goals (Explicit)
 
@@ -363,7 +422,7 @@ User can save a run in the project under `claude-wrapper-output/`, with an index
 
 ### 6.1 In Scope
 
-- All 9 features and FR-1 through FR-26 ship together in the v1 release: Settings, Permission Manager, Subagent Task Management, Execution Engine, Human-in-the-Loop & Undo, Question Answering, Post-Run Audit, Dynamic Tools (FastMCP Bridge Synthesis), Usage Telemetry. These ship as a unit because the product's value proposition is trust-through-transparency — a context graph without live telemetry, or bridge synthesis without the same Pre-Flight gate as everything else, would each re-create a version of the terminal's opacity problem the product exists to solve.
+- All 9 features and FR-1 through FR-34 ship together in the v1 release: Settings, Permission Manager, Subagent Task Management, Execution Engine, Human-in-the-Loop & Undo, Question Answering, Post-Run Audit, Dynamic Tools (FastMCP Bridge Synthesis), Usage Telemetry. These ship as a unit because the product's value proposition is trust-through-transparency — a context graph without live telemetry, or bridge synthesis without the same Pre-Flight gate as everything else, would each re-create a version of the terminal's opacity problem the product exists to solve.
 - Single developer per run (no shared/concurrent multi-user sessions).
 - Locally hosted orchestration backend (FastAPI/LangGraph on the developer's own machine), per the architecture doc's technology stack. The opt-in telemetry collection endpoint (FR-26) is a separate, minimal exception — see FR-26's consequences.
 - Works against both a brand-new repo and an existing codebase (per UJ-1).
@@ -410,6 +469,7 @@ User can save a run in the project under `claude-wrapper-output/`, with an index
 
 **Security**
 - The Permission Manager's approve/revoke flow (FR-4, FR-5, FR-6) is the v1 security boundary, and it applies equally to synthesized FastMCP bridges (FR-24) — a bridge the system generates for itself does not get a lighter approval path than one that already existed. Spawned FastMCP processes run with no additional OS-level sandboxing beyond what file/MCP access the user has explicitly granted; "isolated" in this context means each bridge is scoped to the agent that requested it, not that it runs in an OS-level sandbox. `[NOTE FOR PM: revisit if v2 multi-user collaboration (§6.2) changes the trust model — a shared session raises the stakes on this boundary.]`
+- Approving an MCP server (FR-27), existing or custom, runs its code with the user's own permissions and no sandbox. Tools that can make changes are allowed only when approved, and the Pre-Flight checklist flags them before approval.
 
 ## 10. Developer Products — API Contracts & Public Surface
 
