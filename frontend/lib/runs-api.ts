@@ -610,12 +610,13 @@ export function pushAgent(runId: string, agentId: string, guidance: string): Pro
 
 /** Answer the question an agent is waiting on (Story 3.8). The answer must
  * not be empty. Fails with the backend's message if it is no longer waiting,
- * e.g. because it was stopped first. */
-export async function answerAgent(runId: string, agentId: string, answer: string): Promise<void> {
+ * e.g. because it was stopped first. With `decided` false the agent does what
+ * the answer asks, then waits again: it can't finish until you decide. */
+export async function answerAgent(runId: string, agentId: string, answer: string, decided = true): Promise<void> {
   const response = await apiFetch(`${API_BASE_URL}/api/runs/${agentPath(runId, agentId, "answer")}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ answer }),
+    body: JSON.stringify(decided ? { answer } : { answer, decided }),
   });
   if (response.status === 422) throw new Error(ANSWER_REJECTED_MESSAGE);
   if (!response.ok) throw new Error(await readErrorMessage(response, `Sending failed (${response.status}).`));

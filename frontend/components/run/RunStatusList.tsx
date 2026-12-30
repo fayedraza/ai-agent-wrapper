@@ -613,7 +613,7 @@ export default function RunStatusList({
     setDrawerAgentId(null);
     if (decision === "push") setDrafts((all) => ({ ...all, [`guidance:${agentId}`]: "" }));
     // Answered or stopped: that answer is done with.
-    if (decision === "answer" || decision === "stop") setDrafts((all) => ({ ...all, [`answer:${agentId}`]: "" }));
+    if (decision === "answer" || decision === "reply" || decision === "stop") setDrafts((all) => ({ ...all, [`answer:${agentId}`]: "" }));
   }, []);
   const openDrawer = useCallback((agentId: string, button: HTMLButtonElement) => {
     setDrawerOpener(button);

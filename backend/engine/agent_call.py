@@ -853,9 +853,10 @@ CONTINUE = (
 @dataclass(frozen=True)
 class Reply:
     """What the developer sent a paused agent: guidance on a push (Story
-    3.7), or the answer to its `question` (Story 3.8)."""
+    3.7), the answer to its `question` (Story 3.8), or a reply that leaves
+    the question open (`undecided`)."""
 
-    kind: Literal["guidance", "answer"]
+    kind: Literal["guidance", "answer", "undecided"]
     text: str
     question: str = ""
 
@@ -886,6 +887,16 @@ def reply_message(reply: Reply) -> str:
             "They saw everything you wrote before the question. If this answer asks for something (to see or change "
             "a draft, or to explain), do that now and ask your question again with `@@question:`. It isn't a yes, so "
             f"don't go ahead with your own choice unless they tell you to.\n\n{CONTINUE}"
+        )
+    if reply.kind == "undecided":
+        return (
+            "The developer replied to your question but has NOT decided yet.\n\n"
+            f"Your question, still open:\n{fence(reply.question.strip())}\n\n"
+            f"Their reply:\n{fence(reply.text.strip())}\n\n"
+            "Do only what this reply asks for, in full, here in your reply: show, change or explain what they want to "
+            "see. They read everything you write now before they decide. Then ask your question again with "
+            "`@@question:`, updated if their reply changed it, and stop. Don't choose for them, and don't go on to "
+            "the rest of your work: you will be stopped and asked to wait until they decide."
         )
     raise ValueError(f"unknown reply kind {reply.kind!r}")
 
@@ -989,6 +1000,7 @@ def call_agent(
     thinking: bool = True,
     session: AgentSession | None = None,
     finished: Mapping[str, str] | None = None,
+    open_question: str | None = None,
 ) -> AgentOutcome:
     """Make one Claude call for the agent: a tool-use loop when it has
     approved MCP servers (Story 4.1b). Raises `AgentStopped` when `stop`
@@ -1006,7 +1018,9 @@ def call_agent(
     reply (guidance or an answer), oldest first. Without
     `thinking`, or if the model refuses it, no thinking is asked for.
     `session` is what stays the same across the agent's calls: pass the
-    same one to every call of one agent.
+    same one to every call of one agent. `open_question` is a question the
+    developer replied to without deciding: a reply that finishes without
+    asking raises `AgentQuestion` with it again, never an outcome.
 
     Text is returned (and carried by `AgentPause`) with a trailing
     newline if the reply stopped at the end of a line; `join_text` joins
@@ -1104,6 +1118,17 @@ def call_agent(
             input_tokens,
             output_tokens,
             estimated=stop_reason is None,
+            thinking_available=call.thinking_available,
+            rounds=call.rounds,
+            last=_finish(last) if call.rounds else None,
+        )
+    if open_question is not None:
+        # It went ahead although the developer hasn't decided: ask for it.
+        raise AgentQuestion(
+            open_question,
+            text,
+            input_tokens,
+            output_tokens,
             thinking_available=call.thinking_available,
             rounds=call.rounds,
             last=_finish(last) if call.rounds else None,

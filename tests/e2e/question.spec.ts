@@ -177,6 +177,33 @@ test.describe('Questions: answer or stop', () => {
     await expect(page.getByRole('button', { name: 'Answer the question from main' })).toHaveCount(0);
   });
 
+  test('[P0] asking for something first is sent as undecided, and the agent waits again', async ({ page }) => {
+    const live = await startRun(page, view({ main: 'executing' }, 'executing'));
+    const bodies: unknown[] = [];
+    await page.route('**/api/runs/run-1/agents/main/answer', (route: Route) => {
+      bodies.push(route.request().postDataJSON());
+      return route.fulfill(json({}));
+    });
+    await live.send(asking());
+
+    const ask = drawer(page).getByRole('button', { name: "Ask for this first, I haven't decided" });
+    await ask.click();
+    await expect(drawer(page).getByRole('alert')).toHaveText('Write an answer first.');
+    expect(bodies).toEqual([]);
+
+    await drawer(page).getByLabel('Your answer').fill('Show me the draft first');
+    await ask.click();
+    await expect(drawer(page)).toHaveCount(0);
+    expect(bodies).toEqual([{ answer: 'Show me the draft first', decided: false }]);
+
+    // It did that and waits again: the drawer is back, with an empty field.
+    await live.send(view({ main: 'executing' }, 'executing'));
+    await expect(row(page, 'main')).toHaveAttribute('data-status', 'executing');
+    await live.send(asking('main', { question_context: 'Here is the whole draft.' }));
+    await expect(drawer(page).getByTestId('question-context')).toContainText('Here is the whole draft.');
+    await expect(drawer(page).getByLabel('Your answer')).toHaveValue('');
+  });
+
   test('[P0] an empty answer is not sent', async ({ page }) => {
     const live = await startRun(page, view({ main: 'executing' }, 'executing'));
     const posts: string[] = [];

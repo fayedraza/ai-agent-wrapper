@@ -23,6 +23,7 @@ Built directly on the developer's request (2026-12-29): 5.1 marked done, 5.2 to 
   - Everything written since the last pause is now shown (up to 20,000 characters), laid out with tables and lists, as plain elements and never as HTML.
   - "Show what it has written" on an agent that paused keeps it readable after the answer, and on one in trouble (`GET /api/runs/{id}/agents/{agent}/written`).
   - An answer that asks for something is not a yes: the agent is told to do it and ask again.
+  - **The developer decides, and the app enforces it.** The drawer has two buttons: "Send my decision", and "Ask for this first, I haven't decided" (`decided: false` on the answer). After the second, the question stays open: if the agent finishes without asking again, the app pauses it on the same question, with what it wrote shown, and nothing that depends on it starts. Only a decision, or Stop, ends that.
 - **Canvas arrows vanished during a run.** React Flow forgot where arrows meet a card on every update and drew none until it had measured the page again. The run canvas now gives it the cards' size and arrow positions, as the context graph already did for its arrows.
 
 ## Verification

@@ -574,6 +574,7 @@ def test_the_stop_on_a_question_endpoint(fake_redis, claude, asking) -> None:  #
 
     # Answered first (say, from another tab): the stale Stop gets 409.
     claude.held = {"a"}
+    claude.partial = "Working on it.\n"  # never asks again, however slow this machine is
     api.post(f"/api/runs/{asking}/agents/a/answer", json={"answer": "cookie"})
     stale = api.post(f"/api/runs/{asking}/agents/a/stop-waiting")
     assert (stale.status_code, stale.json()["error_code"]) == (409, "runs.not_waiting_input")
@@ -617,3 +618,65 @@ def test_the_prompt_asks_for_context_before_the_question() -> None:
     assert "short paragraph of context" in part
     assert "the options with a one-line trade-off each" in part
     assert "your recommendation" in part
+
+
+# --- a reply that doesn't decide -------------------------------------------------
+
+
+def _undecided(fake_redis, run_id: str, text: str) -> None:  # noqa: F811
+    api = TestClient(app)
+    sent = api.post(f"/api/runs/{run_id}/agents/a/answer", json={"answer": text, "decided": False})
+    assert sent.status_code == 200
+
+
+def test_an_agent_that_goes_ahead_undecided_is_made_to_wait(fake_redis, claude, asking) -> None:  # noqa: F811
+    # It ignores the reply and finishes, twice.
+    claude.script = {"a": ["Here is the draft. I chose the cookie.", "Still the cookie.", "Header it is."]}
+
+    _undecided(fake_redis, asking, "Show me the draft first")
+    _until(lambda: _waiting(fake_redis, asking)() and len(claude.bodies) == 2)
+    a = _agents(fake_redis, asking)["a"]
+    assert (a.question, a.result) == ("cookie or header?", None)
+    assert a.question_context == "Here is the draft. I chose the cookie."
+    asked = claude.bodies[1]["messages"][2]["content"]
+    assert "has NOT decided yet" in asked and "Show me the draft first" in asked
+
+    _undecided(fake_redis, asking, "And the other option?")
+    _until(lambda: _waiting(fake_redis, asking)() and len(claude.bodies) == 3)
+    # Nothing that depends on it has started, and the run isn't over.
+    assert _agents(fake_redis, asking)["b"].status is None
+    assert get_run(fake_redis, asking).status == "executing"
+
+    answer_agent(fake_redis, asking, "a", "header")
+    _until(_finished(fake_redis, asking))
+    done = _agents(fake_redis, asking)["a"]
+    assert done.status == "completed" and done.result.endswith("Header it is.")
+    # Every call's tokens are counted.
+    assert done.input_tokens == 2000
+
+
+def test_asking_again_after_an_undecided_reply_shows_the_new_question(fake_redis, claude, asking) -> None:  # noqa: F811
+    claude.script = {"a": ["The draft.\n@@question: is this draft right?\n"]}
+    _undecided(fake_redis, asking, "Show me the draft first")
+    _until(lambda: _agents(fake_redis, asking)["a"].question == "is this draft right?")
+    answer_agent(fake_redis, asking, "a", "yes")
+    _until(_finished(fake_redis, asking))
+    assert _agents(fake_redis, asking)["a"].status == "completed"
+
+
+def test_trouble_in_between_does_not_settle_an_open_question(fake_redis, claude, asking) -> None:  # noqa: F811
+    claude.script = {"a": ["@@trouble: lost the file\n", "Done without asking."]}
+    _undecided(fake_redis, asking, "Show me the draft first")
+    _until(_status(fake_redis, asking, "a", "trouble"))
+    push_agent(fake_redis, asking, "a", "go on")
+    _until(_waiting(fake_redis, asking))
+    assert _agents(fake_redis, asking)["a"].question == "cookie or header?"
+
+
+def test_an_agent_held_on_an_open_question_can_be_stopped(fake_redis, claude, asking) -> None:  # noqa: F811
+    claude.script = {"a": ["I went ahead."]}
+    _undecided(fake_redis, asking, "Show me the draft first")
+    _until(lambda: _waiting(fake_redis, asking)() and len(claude.bodies) == 2)
+    stop_agent(fake_redis, asking, "a", only_if_waiting=True)
+    _until(_finished(fake_redis, asking))
+    assert _agents(fake_redis, asking)["a"].status == "cancelled"

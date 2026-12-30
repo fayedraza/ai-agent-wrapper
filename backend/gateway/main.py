@@ -1445,6 +1445,8 @@ def push_run_agent(
 
 class AnswerRequest(BaseModel):
     answer: str = Field(max_length=10_000)
+    # False: it asks for something first, and the question stays open.
+    decided: bool = True
 
     @field_validator("answer")
     @classmethod
@@ -1459,8 +1461,10 @@ def answer_run_agent(
     run_id: str, agent_id: str, payload: AnswerRequest, redis_client: redis.Redis = Depends(get_redis)
 ) -> RunView:
     """Story 3.8: answer the question an agent is waiting on. It continues
-    from the text it had written. 409 if it isn't waiting on a question."""
-    return answer_agent(redis_client, run_id, agent_id, payload.answer)
+    from the text it had written. With `decided` false it does what the
+    answer asks and waits again: it can't finish before a deciding answer.
+    409 if it isn't waiting on a question."""
+    return answer_agent(redis_client, run_id, agent_id, payload.answer, decided=payload.decided)
 
 
 SETUP_BODY_MESSAGE = "Send the server, its scope, and either a value for each field or skip."

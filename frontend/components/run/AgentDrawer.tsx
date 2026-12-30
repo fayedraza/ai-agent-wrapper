@@ -88,7 +88,7 @@ export function framingOf(agent: RunAgentView): Framing {
 }
 
 /** What was decided in the drawer and saved. */
-export type Decision = "push" | "cancel" | "answer" | "stop" | "setup" | "skip";
+export type Decision = "push" | "cancel" | "answer" | "reply" | "stop" | "setup" | "skip";
 
 // The reasoning block's accent, per framing.
 const REASONING_ACCENT: Record<Framing, { rail: string; label: string; dot: string }> = {
@@ -269,7 +269,7 @@ export default function AgentDrawer({
     // system (shown highlighted) may not have reached `draft` yet.
     const text = fieldRef.current?.value ?? draft;
     if (text !== draft) onDraftChange(text);
-    if (decision === "answer" && !text.trim()) {
+    if ((decision === "answer" || decision === "reply") && !text.trim()) {
       setError(EMPTY_ANSWER_MESSAGE);
       fieldRef.current?.focus();
       return;
@@ -287,6 +287,8 @@ export default function AgentDrawer({
       push: () => pushAgent(runId, agent.agent_id, text),
       cancel: () => cancelAgent(runId, agent.agent_id),
       answer: () => answerAgent(runId, agent.agent_id, text),
+      // Asks for something first: its question stays open.
+      reply: () => answerAgent(runId, agent.agent_id, text, false),
       // Only while it is still waiting: never a resumed agent.
       stop: () => stopWaitingAgent(runId, agent.agent_id),
       setup: () =>
@@ -303,6 +305,7 @@ export default function AgentDrawer({
       push: ["Not pushed.", "Pushing failed."],
       cancel: ["Not cancelled.", "Cancelling failed."],
       answer: ["Not sent.", "Sending failed."],
+      reply: ["Not sent.", "Sending failed."],
       stop: ["Not stopped.", "Stopping failed."],
       setup: ["Not saved.", "Saving failed."],
       skip: ["Not saved.", "Saving failed."],
@@ -550,8 +553,8 @@ export default function AgentDrawer({
               </section>
               <section aria-label="Reply" className="border-t border-[#F1ECE0] pt-[18px] dark:border-white/10">
                 <p id={`${id}-hint`} className="mb-space-3 text-[13px] leading-relaxed text-text2 dark:text-text2-dark">
-                  Answer the way you would in a terminal session. A short instruction is enough. The agent resumes as
-                  soon as you send it. Press Cmd+Enter (Ctrl+Enter) to send.
+                  Decided? Send your decision and the agent carries on with it. Want to see or change something first?
+                  Ask for it: the agent does that, then waits for you again. Cmd+Enter (Ctrl+Enter) sends your decision.
                 </p>
                 <label
                   htmlFor={`${id}-answer`}
@@ -591,7 +594,16 @@ export default function AgentDrawer({
                   onClick={() => decide("answer")}
                   className={MAIN_BUTTON}
                 >
-                  {pending === "answer" ? "Sending…" : "Send"}
+                  {pending === "answer" ? "Sending…" : "Send my decision"}
+                </button>
+                <button
+                  type="button"
+                  aria-disabled={pending !== null}
+                  onMouseDown={keepFieldFocus}
+                  onClick={() => decide("reply")}
+                  className={`mt-[10px] w-full rounded-[12px] border border-accent bg-surface px-[18px] py-[10px] text-[13.5px] font-semibold text-text1 hover:bg-bg aria-disabled:opacity-60 dark:bg-surface-dark dark:text-text1-dark ${FOCUS_RING}`}
+                >
+                  {pending === "reply" ? "Asking…" : "Ask for this first, I haven't decided"}
                 </button>
                 {errorLine}
                 <div className="mt-[18px] flex items-center justify-between gap-space-3 border-t border-[#F1ECE0] pt-space-4 dark:border-white/10">
