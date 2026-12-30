@@ -9,16 +9,22 @@ is part of its dependents' input.
 Per agent:
 - input = a fixed system-prompt-and-framing figure, plus the intent and the
   agent's id, type and responsibility, plus each required file (capped like
-  the engine caps it), plus a flat figure for every other required node,
-  plus each direct dependency's estimated output (or, when resuming, a kept
-  agent's real result). Dependency results and files together are capped
-  at the engine's prompt limit.
-- output = a fixed allowance per task type, set from recorded runs, scaled
-  by the share of its planned context the agent keeps after Pre-Flight:
-  allowance x (0.5 + 0.5 x kept / planned).
-- time = input at a reading rate + output at a writing rate + a round trip
-  per required MCP node.
-- cost = input and output at the run's model's own prices.
+  the engine caps it), plus a line for every other required node, plus each
+  direct dependency's estimated result (or, when resuming, a kept agent's
+  real one). A result is shorter than the output it came from: reasoning
+  isn't passed on. Results and files together are capped at the engine's
+  prompt limit.
+- tools = what each MCP server the agent is given adds to its input: its
+  tools' descriptions, and for an agent that looks things up, the calls,
+  each of which sends the whole conversation again.
+- output = an allowance per task type, or for an agent that works through
+  the others' results (tests, the final combining) a share of what it is
+  given; scaled by the share of its planned context the agent keeps after
+  Pre-Flight: allowance x (0.5 + 0.5 x kept / planned).
+- time = input at a reading rate + output at a writing rate + the tool
+  calls.
+- cost = input and output at the run's model's own prices; input sent again
+  between tool calls is mostly read from the cache, so it costs less.
 
 For the plan: tokens and cost are sums; duration is the longest path through
 `depends_on`, since independent agents run in parallel.
@@ -26,6 +32,7 @@ For the plan: tokens and cost are sums; duration is the longest path through
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -34,38 +41,66 @@ from .flight_path import resolve_under_project, select_flight_path
 from .models import AgentSpec, DagBlueprint
 from .prompt_limits import MAX_EMBEDDED_CHARS, MAX_FILE_CHARS
 
-# Newer models' tokenizer gives about 30% more tokens than chars/4.
-CHARS_PER_TOKEN = 3
+# All figures below are fitted to the recorded runs in
+# tests/brain/meta_planner/fixtures/recorded_runs.json (Opus 5.5).
+
+# Characters of code and prose per token.
+CHARS_PER_TOKEN = 2.5
 
 # The agent system prompt and the user message's own framing, in tokens.
-OVERHEAD_TOKENS = 1_000
+OVERHEAD_TOKENS = 1_200
 
-# A required node with no file to read: its line in the context list and
-# the work of drawing on it.
-FLAT_NODE_TOKENS = 500
+# A required node with no file to read: its line in the context list.
+FLAT_NODE_TOKENS = 50
+# How much such a node weighs against files when some of an agent's context
+# is decided away: the work of drawing on it, not only its line.
+FLAT_NODE_WEIGHT = 500
 
-# What an agent writes, reasoning included, by task type. Medians from
-# recorded Opus 5.5 runs, rounded up. Build is lower than test: at 35,000 a
-# small recorded build's time came out more than 3x its actual.
+# What an agent writes, reasoning included, by task type.
 OUTPUT_TOKENS: dict[str | None, int] = {
-    "research": 4_000,
+    "research": 5_000,
     "plan": 8_000,
-    "build": 28_000,
-    "test": 35_000,
-    "review": 16_000,
-    "coordinate": 6_000,
-    "document": 8_000,
+    "build": 21_000,
+    "test": 30_000,
+    "review": 12_500,
+    "coordinate": 3_500,
+    "document": 7_500,
 }
 # Plans from before task types existed.
 DEFAULT_OUTPUT_TOKENS = 8_000
 
-# Reading input is fast; writing is what takes the time. Fitted by least
-# squares over the recorded runs in tests/brain/meta_planner/fixtures/
-# recorded_runs.json (22 agents, Opus 5.5): about 1,960 input and 134 output
-# tokens a second. Rounded down so time errs slightly high.
-INPUT_TOKENS_PER_SECOND = 2_000.0
-OUTPUT_TOKENS_PER_SECOND = 130.0
-MCP_ROUND_TRIP_SECONDS = 1.5
+# Agents that work through everything they are given write more the more
+# that is: tokens written per character of dependency results. Used instead
+# of the allowance when the agent has dependencies.
+OUTPUT_PER_DEPENDENCY_CHAR: dict[str | None, float] = {"test": 0.28, "coordinate": 0.14}
+
+# How much of an agent's output its dependents are sent, in characters per
+# output token. Reasoning stays behind, so it is well under CHARS_PER_TOKEN.
+RESULT_CHARS_PER_OUTPUT_TOKEN: dict[str | None, float] = {
+    "research": 1.8,
+    "plan": 2.0,
+    "build": 1.6,
+    "test": 1.15,
+    "review": 1.2,
+    "coordinate": 1.75,
+    "document": 2.25,
+}
+DEFAULT_RESULT_CHARS_PER_OUTPUT_TOKEN = 1.8
+
+# A server whose tools aren't known until it starts: their descriptions.
+UNKNOWN_TOOLS_TOKENS = 12_000
+# What an agent that looks things up spends on calling tools, in all:
+# recorded once at 9 calls (182k) and once at 22 (400k), so a rough middle.
+TOOL_CALLS_TOKENS = 280_000
+TOOL_CALLS_SECONDS = 25.0
+TOOL_USING_TYPES = frozenset({"research"})
+# Of that input, most is read from the prompt cache at a tenth of the price
+# and the rest is written to it: about half the full price together.
+TOOL_CALLS_PRICE_SHARE = 0.5
+
+# Reading input is fast; writing is what takes the time.
+INPUT_TOKENS_PER_SECOND = 6_500.0
+OUTPUT_TOKENS_PER_SECOND = 125.0
 
 # Dollars per million tokens, (input, output).
 _PRICES: dict[str, tuple[float, float]] = {
@@ -97,12 +132,40 @@ def prices_for(model: str) -> tuple[float, float]:
     return _PRICES.get(name, _FALLBACK_PRICES)
 
 
-def _tokens(chars: int) -> int:
-    return -(-chars // CHARS_PER_TOKEN)
+def _tokens(chars: float) -> int:
+    return math.ceil(chars / CHARS_PER_TOKEN)
 
 
-def output_tokens(agent: AgentSpec) -> int:
-    return OUTPUT_TOKENS.get(agent.task_type, DEFAULT_OUTPUT_TOKENS)
+def output_tokens(agent: AgentSpec, dependency_chars: float = 0) -> int:
+    """What the agent writes, given this much of the others' results."""
+    share = OUTPUT_PER_DEPENDENCY_CHAR.get(agent.task_type)
+    allowance = OUTPUT_TOKENS.get(agent.task_type, DEFAULT_OUTPUT_TOKENS)
+    if share is None or dependency_chars <= 0:
+        return allowance
+    # The final combining never writes less than one that combines nothing.
+    least = allowance if agent.task_type == "coordinate" else 0
+    return max(least, round(share * min(dependency_chars, MAX_EMBEDDED_CHARS)))
+
+
+def result_chars(agent: AgentSpec, output: int) -> int:
+    """How long a result its dependents are sent, for that much output."""
+    per_token = RESULT_CHARS_PER_OUTPUT_TOKEN.get(agent.task_type, DEFAULT_RESULT_CHARS_PER_OUTPUT_TOKEN)
+    return round(output * per_token)
+
+
+def _tool_tokens(agent: AgentSpec) -> tuple[int, int]:
+    """`(descriptions, calls)`: the input tokens the agent's MCP servers
+    add. A node no server was found for adds nothing."""
+    servers = {
+        (node.mcp_server.scope, node.mcp_server.name): node.mcp_server
+        for node in agent.nodes
+        if node.required and node.source == "mcp" and node.mcp_server is not None
+    }
+    described = sum(
+        _tokens(sum(len(tool.model_dump_json()) for tool in server.tools)) if server.tools else UNKNOWN_TOOLS_TOKENS
+        for server in servers.values()
+    )
+    return described, TOOL_CALLS_TOKENS if servers and agent.task_type in TOOL_USING_TYPES else 0
 
 
 class _Files:
@@ -143,20 +206,18 @@ def _one_line_note(target: str) -> int:
     return len(f"### {target}\n(not readable: missing or outside the project, so not included)")
 
 
-def _node_costs(agent: AgentSpec, files: _Files) -> tuple[int, int, int, int]:
-    """`(embedded file chars, note chars, flat tokens, mcp nodes)` for an
+def _node_costs(agent: AgentSpec, files: _Files) -> tuple[int, int, int]:
+    """`(embedded file chars, note chars, nodes without a file)` for an
     agent's required nodes. A file node is one the engine sends as a file:
     a `codebase_file` or `local_docs` node with a `source_ref`. One that
     doesn't resolve, or is binary or unreadable, is a one-line note."""
-    embedded = notes = flat = mcp = 0
+    embedded = notes = flat = 0
     for node in agent.nodes:
         if not node.required:
             continue
-        if node.source == "mcp":
-            mcp += 1
         ref = (node.source_ref or "").strip()
         if node.source not in ("codebase_file", "local_docs") or not ref:
-            flat += FLAT_NODE_TOKENS
+            flat += 1
             continue
         resolved = files.resolve(ref)
         chars = None if resolved is None else files.chars(resolved)
@@ -164,13 +225,13 @@ def _node_costs(agent: AgentSpec, files: _Files) -> tuple[int, int, int, int]:
             notes += _one_line_note(ref)
         else:
             embedded += chars
-    return embedded, notes, flat, mcp
+    return embedded, notes, flat
 
 
 def _context_tokens(agent: AgentSpec, files: _Files) -> int:
-    """The token cost of an agent's required nodes."""
-    embedded, notes, flat, _ = _node_costs(agent, files)
-    return _tokens(embedded + notes) + flat
+    """What an agent's required nodes weigh, in tokens."""
+    embedded, notes, flat = _node_costs(agent, files)
+    return _tokens(embedded + notes) + flat * FLAT_NODE_WEIGHT
 
 
 def scaled_output(allowance: int, kept: int, planned: int) -> int:
@@ -191,18 +252,19 @@ def _estimate_agent(
     output: int,
 ) -> AgentSpec:
     framing_chars = len(intent) + len(agent.node_id) + len(agent.task_type or "") + len(agent.responsibility)
-    embedded, notes, flat, mcp = _node_costs(agent, files)
+    embedded, notes, flat = _node_costs(agent, files)
     embedded = min(embedded + sum(dependency_chars), MAX_EMBEDDED_CHARS)
 
-    input_tokens = OVERHEAD_TOKENS + _tokens(framing_chars + embedded + notes) + flat
+    described, calls = _tool_tokens(agent)
+    input_tokens = OVERHEAD_TOKENS + _tokens(framing_chars + embedded + notes) + flat * FLAT_NODE_TOKENS + described
     in_price, out_price = prices
     return agent.model_copy(
         update={
-            "estimated_tokens": input_tokens + output,
+            "estimated_tokens": input_tokens + calls + output,
             "estimated_duration_seconds": input_tokens / INPUT_TOKENS_PER_SECOND
             + output / OUTPUT_TOKENS_PER_SECOND
-            + mcp * MCP_ROUND_TRIP_SECONDS,
-            "estimated_cost_usd": (input_tokens * in_price + output * out_price) / 1_000_000,
+            + calls / TOOL_CALLS_TOKENS * TOOL_CALLS_SECONDS,
+            "estimated_cost_usd": ((input_tokens + calls * TOOL_CALLS_PRICE_SHARE) * in_price + output * out_price) / 1_000_000,
         }
     )
 
@@ -258,6 +320,18 @@ def with_aggregates(blueprint: DagBlueprint) -> DagBlueprint:
     )
 
 
+def _planned_result_chars(planned: DagBlueprint) -> dict[str, int]:
+    """How long each agent's result was expected to be, nothing decided
+    away."""
+    by_id = {a.node_id: a for a in planned.agents}
+    chars: dict[str, int] = {}
+    for node_id in _dependency_order(planned.agents):
+        agent = by_id[node_id]
+        given = sum(chars.get(dep, 0) for dep in dict.fromkeys(agent.depends_on))
+        chars[node_id] = result_chars(agent, output_tokens(agent, given))
+    return chars
+
+
 def estimate_plan(
     blueprint: DagBlueprint,
     project_root: Path,
@@ -280,24 +354,25 @@ def estimate_plan(
     files = _Files(project_root)
     by_id = {a.node_id: a for a in blueprint.agents}
     before = {a.node_id: a for a in planned.agents} if planned is not None else {}
+    planned_chars = _planned_result_chars(planned) if planned is not None else {}
     estimated: dict[str, AgentSpec] = {}
+    # The length of the result each agent passes on.
     outputs: dict[str, int] = {}
     for node_id in _dependency_order(blueprint.agents):
         agent = select_flight_path(by_id[node_id])
         dependency_chars: list[int] = []
         for dep in dict.fromkeys(agent.depends_on):
             if dep in outputs:
-                dependency_chars.append(outputs[dep] * CHARS_PER_TOKEN)
+                dependency_chars.append(outputs[dep])
             elif (result := kept.get(dep)) is not None:
                 dependency_chars.append(len(result))
             elif dep in kept or dep in before:
                 # A kept agent whose result is missing: as planned, nothing
                 # of its context was decided away.
-                spec = before.get(dep)
-                dependency_chars.append(output_tokens(spec) * CHARS_PER_TOKEN if spec else 0)
-        output = output_tokens(agent)
+                dependency_chars.append(planned_chars.get(dep, 0))
+        output = output_tokens(agent, sum(dependency_chars))
         if node_id in before:
             output = scaled_output(output, _context_tokens(agent, files), _context_tokens(before[node_id], files))
-        outputs[node_id] = output
+        outputs[node_id] = result_chars(agent, output)
         estimated[node_id] = _estimate_agent(agent, blueprint.intent, dependency_chars, files, prices, output)
     return with_aggregates(blueprint.model_copy(update={"agents": [estimated[a.node_id] for a in blueprint.agents]}))

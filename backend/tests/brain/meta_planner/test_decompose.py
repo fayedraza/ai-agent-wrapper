@@ -14,7 +14,7 @@ from brain.meta_planner.decompose import (
     MetaPlannerValidationError,
     decompose_task,
 )
-from brain.meta_planner.estimate import OUTPUT_TOKENS, estimate_plan
+from brain.meta_planner.estimate import CHARS_PER_TOKEN, OUTPUT_TOKENS, RESULT_CHARS_PER_OUTPUT_TOKEN, estimate_plan
 from brain.meta_planner.models import AgentSpec, DagBlueprint, Node
 
 # ---- happy path: existing vs. new/empty codebase -------------------------
@@ -642,7 +642,9 @@ def test_decompose_task_computes_flight_path_and_aggregate_estimates(
     assert orchestrator.flight_path == ["required-a"]
     assert worker.flight_path == ["required-b"]
     assert worker.estimated_tokens > OUTPUT_TOKENS["build"]
-    assert orchestrator.estimated_tokens > OUTPUT_TOKENS["coordinate"] + OUTPUT_TOKENS["build"]
+    # It is sent the worker's result, which is shorter than all it wrote.
+    result_tokens = OUTPUT_TOKENS["build"] * RESULT_CHARS_PER_OUTPUT_TOKEN["build"] / CHARS_PER_TOKEN
+    assert orchestrator.estimated_tokens > OUTPUT_TOKENS["coordinate"] + result_tokens
     assert result.aggregate_estimated_tokens == orchestrator.estimated_tokens + worker.estimated_tokens
     assert result.aggregate_estimated_duration_seconds == pytest.approx(
         orchestrator.estimated_duration_seconds + worker.estimated_duration_seconds
