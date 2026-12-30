@@ -70,3 +70,37 @@ def test_what_an_agent_wrote_stays_readable(fake_redis, project_root) -> None:
     assert api.get(url, headers={"host": "evil.example"}).status_code == 403
     mirror.write_run(R, status="completed")
     assert api.get(f"/api/runs/{R}/changes").json()["changes"] == []
+
+
+def test_changes_count_lines_and_list_what_isnt_written_yet(fake_redis, project_root) -> None:
+    (project_root / "old.txt").write_text("one\ntwo\nthree\n")
+    _run(
+        fake_redis,
+        project_root,
+        {"w": f"{block('new.txt', 'a' + chr(10) + 'b')}\n{block('old.txt', 'one' + chr(10) + '++2' + chr(10) + '--3' + chr(10) + 'four')}"},
+        read={"w": ["old.txt"]},
+    )
+    listed = list_changes(fake_redis, R, project_root)
+    assert listed.changes == []
+    assert [(c.path, c.operation, c.added, c.removed) for c in listed.pending] == [("new.txt", "create", 2, 0), ("old.txt", "modify", 3, 2)]
+
+    new, old = review_files(fake_redis, R, project_root).files
+    _apply(fake_redis, project_root, old)
+    listed = list_changes(fake_redis, R, project_root)
+    assert [(c.path, c.added, c.removed) for c in listed.changes] == [("old.txt", 3, 2)]
+    assert [c.path for c in listed.pending] == ["new.txt"]
+
+    # Changed since: still one entry, not proposed again.
+    (project_root / "old.txt").write_text("mine")
+    listed = list_changes(fake_redis, R, project_root)
+    assert [(c.path, c.now) for c in listed.changes] == [("old.txt", "changed")] and [c.path for c in listed.pending] == ["new.txt"]
+
+
+def test_a_file_created_before_lines_were_recorded_is_counted_while_unchanged(fake_redis, project_root) -> None:
+    _run(fake_redis, project_root, {"w": block("a.txt", "1" + chr(10) + "2")})
+    _apply(fake_redis, project_root, *review_files(fake_redis, R, project_root).files)
+    mirror = Mirror(fake_redis)
+    mirror.write_applied(R, [f.model_copy(update={"added": None, "removed": None}) for f in mirror.read_applied(R)])
+    assert [(c.added, c.removed) for c in list_changes(fake_redis, R, project_root).changes] == [(2, 0)]
+    (project_root / "a.txt").write_text("mine")
+    assert [(c.added, c.removed) for c in list_changes(fake_redis, R, project_root).changes] == [(None, None)]

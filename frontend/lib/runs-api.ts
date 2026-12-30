@@ -362,6 +362,9 @@ export interface ProposedFile {
   content: string;
   /** Null when there is nothing to compare, or the files are too long to. */
   diff: string | null;
+  /** Lines writing it would add and remove; null when not compared. */
+  added?: number | null;
+  removed?: number | null;
   content_hash: string;
   disk_hash: string | null;
 }
@@ -415,12 +418,28 @@ export interface FileChange {
   now: "unchanged" | "changed" | "missing";
   /** Whose version was written, then whose version that one corrected. */
   contributors: string[];
+  added?: number | null;
+  removed?: number | null;
 }
 
-export async function listChanges(runId: string, signal?: AbortSignal): Promise<FileChange[]> {
+/** A file the run proposes that isn't written yet. */
+export interface PendingChange {
+  path: string;
+  agent_id: string;
+  operation: "create" | "modify";
+  added: number | null;
+  removed: number | null;
+}
+
+export interface RunChanges {
+  changes: FileChange[];
+  pending?: PendingChange[];
+}
+
+export async function listChanges(runId: string, signal?: AbortSignal): Promise<RunChanges> {
   const response = await apiFetch(`${API_BASE_URL}/api/runs/${encodeURIComponent(runId)}/changes`, {}, { signal });
   if (!response.ok) throw new Error(await readErrorMessage(response, `Reading the changes failed (${response.status}).`));
-  return ((await response.json()) as { changes: FileChange[] }).changes;
+  return (await response.json()) as RunChanges;
 }
 
 /** Everything an agent wrote up to its last pause, or its result. */

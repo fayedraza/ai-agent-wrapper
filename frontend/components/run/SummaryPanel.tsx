@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { isAbortError } from "@/lib/api-fetch";
 import { formatDuration, formatTokenCount } from "@/lib/format";
 import { difference, tokensUsed } from "@/lib/run-summary";
-import { listChanges, type FileChange, type RunAgentView, type RunView } from "@/lib/runs-api";
+import { listChanges, type FileChange, type RunAgentView, type RunChanges, type RunView } from "@/lib/runs-api";
 import { agentTiming, runTiming } from "@/lib/timing";
 import { SECONDARY_BUTTON } from "./buttons";
+import LineCounts, { totalLines } from "./LineCounts";
 import { STATUS_STYLES } from "./StatusChip";
 import { cancelledOf, longestPathSeconds, NONE_YET, runEndOf } from "./telemetry";
 
@@ -44,6 +45,34 @@ function Compared({
   );
 }
 
+/** Files with their lines added and removed, and the total above them. */
+function FileList<File extends { path: string; added?: number | null; removed?: number | null }>({
+  label,
+  files,
+  children,
+}: {
+  label: string;
+  files: File[];
+  children: (file: File) => ReactNode;
+}) {
+  return (
+    <details open={files.length <= 12} className="mt-space-1">
+      <summary className={`cursor-pointer ${FOCUS}`}>
+        {files.length === 1 ? "1 file" : `${files.length} files`} <LineCounts {...totalLines(files)} />
+      </summary>
+      <ul aria-label={label} className="mt-space-1 flex flex-col gap-space-1">
+        {files.map((file) => (
+          <li key={file.path}>
+            <span className="break-all font-mono text-label">{file.path}</span>{" "}
+            <LineCounts added={file.added} removed={file.removed} />
+            {children(file)}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 /**
  * How a finished run went (Epic 5): estimate against actual per agent and in
  * all, tokens spent on cancelled work on their own, the files it changed,
@@ -62,7 +91,7 @@ export default function SummaryPanel({
   onReplay: (agentId: string, opener: HTMLButtonElement) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [changes, setChanges] = useState<FileChange[] | null>(null);
+  const [changes, setChanges] = useState<RunChanges | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -87,6 +116,7 @@ export default function SummaryPanel({
   const unfinished = fresh.length - completed.length;
   const timeOf = (agent: RunAgentView) => (agent.started_at ? (agentTiming(agent, end, end)?.working ?? null) : null);
   const cancelled = sum(run.agents.map(cancelledOf));
+  const pending = changes?.pending ?? [];
 
   return (
     <>
@@ -215,23 +245,29 @@ export default function SummaryPanel({
               </p>
             ) : changes === null ? (
               <p className="mt-space-1">Reading the project…</p>
-            ) : changes.length === 0 ? (
+            ) : changes.changes.length === 0 ? (
               <p className="mt-space-1">No files were written from this run. Agents only propose files; you write them with Review files.</p>
             ) : (
-              <details open={changes.length <= 12} className="mt-space-1">
-                <summary className={`cursor-pointer ${FOCUS}`}>{changes.length === 1 ? "1 file" : `${changes.length} files`}</summary>
-              <ul aria-label="Files changed" className="mt-space-1 flex flex-col gap-space-1">
-                {changes.map((change) => (
-                  <li key={change.path}>
-                    <span className="break-all font-mono text-label">{change.path}</span>
+              <FileList label="Files changed" files={changes.changes}>
+                {(change) => (
                     <span className="block text-label text-text2 dark:text-text2-dark">
                       {CHANGE_LABELS[change.operation][change.now]} · by {change.contributors[0]}
                       {change.contributors.length > 1 && `, correcting ${change.contributors.slice(1).join(", ")}`}
                     </span>
-                  </li>
-                ))}
-              </ul>
-              </details>
+                )}
+              </FileList>
+            )}
+            {!error && pending.length > 0 && (
+              <>
+                <h3 className="mt-space-4 font-semibold">Proposed, not written yet</h3>
+                <FileList label="Proposed, not written yet" files={pending}>
+                  {(change) => (
+                    <span className="block text-label text-text2 dark:text-text2-dark">
+                      {change.operation === "create" ? "New file" : "Changes an existing file"} · from {change.agent_id}
+                    </span>
+                  )}
+                </FileList>
+              </>
             )}
           </>
         )}

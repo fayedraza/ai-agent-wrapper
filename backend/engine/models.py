@@ -103,6 +103,10 @@ class AppliedFile(BaseModel):
     before: str | None
     after: str
     at: str
+    # Lines added and removed by writing it (both writes, if it was written
+    # twice). None when not known: too long, or written before Epic 5.
+    added: int | None = None
+    removed: int | None = None
 
 
 class OtherVersion(BaseModel):
@@ -138,6 +142,9 @@ class ProposedFileView(BaseModel):
     # Unified diff against the file on disk, for `changed`; None when the
     # files are too long to compare.
     diff: str | None = None
+    # Lines writing it would add and remove; None when not compared.
+    added: int | None = None
+    removed: int | None = None
     content_hash: str
     # None when there is no such file.
     disk_hash: str | None = None
@@ -158,9 +165,21 @@ class FileChange(AppliedFileView):
     contributors: list[str]
 
 
+class PendingChange(BaseModel):
+    """A file the run proposes that isn't written yet (Story 5.3)."""
+
+    path: str
+    agent_id: str
+    operation: Literal["create", "modify"]
+    added: int | None
+    removed: int | None
+
+
 class RunChanges(BaseModel):
     project_root: str
     changes: list[FileChange]
+    # Proposed and not on disk: never counted as a change.
+    pending: list[PendingChange] = []
 
 
 class WrittenText(BaseModel):

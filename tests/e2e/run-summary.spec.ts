@@ -28,11 +28,11 @@ const run = (agents: unknown[], status = 'completed') => ({
   run_id: 'r1', plan_id: 'p', intent: 'a shop', model: 'm', model_source: null, status, created_at: at(0), finished_at: at(90), can_resume: false, agents,
 });
 
-async function openSummary(page: Page, shown: unknown, changes: unknown[] = []) {
+async function openSummary(page: Page, shown: unknown, changes: unknown[] = [], pending: unknown[] = []) {
   await page.route('**/api/runs/r1/events', (route: Route) =>
     route.fulfill({ status: 200, contentType: 'text/event-stream', body: `event: run\ndata: ${JSON.stringify(shown)}\n\n` }),
   );
-  await page.route('**/api/runs/r1/changes', (route: Route) => route.fulfill(json({ project_root: '/work/shop', changes })));
+  await page.route('**/api/runs/r1/changes', (route: Route) => route.fulfill(json({ project_root: '/work/shop', changes, pending })));
   await page.goto('/?run=r1');
   await page.getByRole('button', { name: 'Summary', exact: true }).click();
   return page.getByRole('region', { name: 'Summary', exact: true });
@@ -79,8 +79,23 @@ test.describe('Run summary', () => {
       { path: 'gone.py', operation: 'created', now: 'missing', contributors: ['builder'] },
     ]);
     await expect(panel.getByRole('list', { name: 'Files changed' }).getByRole('listitem')).toHaveText([
-      'a.pyCreated · by main, correcting builder', 'old.txtModified, then changed again · by builder', 'gone.pyCreated, then deleted · by builder',
+      'a.py Created · by main, correcting builder', 'old.txt Modified, then changed again · by builder', 'gone.py Created, then deleted · by builder',
     ]);
+  });
+
+  test('[P0] changed files show lines added and removed, and what is not written yet is apart', async ({ page }) => {
+    const panel = await openSummary(page, run([builder]), [
+      { path: 'a.py', operation: 'modified', now: 'unchanged', contributors: ['builder'], added: 12, removed: 3 },
+      { path: 'b.py', operation: 'created', now: 'unchanged', contributors: ['builder'], added: 5, removed: 0 },
+    ], [{ path: 'c.py', agent_id: 'builder', operation: 'modify', added: 7, removed: 1 }]);
+    const changed = panel.getByRole('list', { name: 'Files changed' }).getByRole('listitem');
+    await expect(changed.nth(0)).toContainText('+12 −3');
+    await expect(changed.nth(1)).toContainText('+5 −0');
+    await expect(panel.getByText('2 files')).toContainText('+17 −3');
+    const pending = panel.getByRole('list', { name: 'Proposed, not written yet' }).getByRole('listitem');
+    await expect(pending).toHaveCount(1);
+    await expect(pending).toContainText('+7 −1');
+    await expect(pending).toContainText('Changes an existing file · from builder');
   });
 
   test('[P0] a replay shows the route really taken, with tokens and tools per step', async ({ page }) => {
