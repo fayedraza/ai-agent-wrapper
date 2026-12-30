@@ -283,6 +283,7 @@ Findings surfaced incidentally during review that are pre-existing or out of sco
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-1b-agents-call-tools.md`
   summary: The pre-run estimate doesn't account for tool rounds: each round resends the whole conversation (input grows), plus tool definitions and results.
   evidence: Left out of Story 4.1b by design (developer approved, 2026-12-20). estimate.py still charges 500 tokens and 1.5 s per required MCP node; tool-heavy agents will run over their estimate. Calibrate from recorded runs with tool calls once there are some.
+  status: done 2026-12-30, see `spec-estimates-from-real-runs.md`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-3a-find-public-servers.md`
   summary: Story 4.3b, "Keep this server": after a run that used an approved found server, offer to save it to the project's Claude Code config (`.mcp.json` project scope, with `${VAR}` references and an `enabledMcpjsonServers` entry, or local scope in `~/.claude.json` with the given credentials), so future plans see it as "your server".
   evidence: Split from Story 4.3 by the developer (2026-12-21); same PR as 4.3a. Writes the developer's Claude Code config, so it gets its own review: read-modify-write only the one server entry atomically, preserve every other key, back up first, never write a secret into `.mcp.json`.

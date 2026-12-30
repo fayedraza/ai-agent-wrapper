@@ -2,20 +2,23 @@
 token, time and cost estimate (I/O matrix of spec-estimate-accuracy)."""
 
 import json
+import math
 import statistics
 from pathlib import Path
-from unittest import mock
 
 import pytest
 
-from brain.meta_planner import estimate
 from brain.meta_planner.estimate import (
     CHARS_PER_TOKEN,
     FLAT_NODE_TOKENS,
     INPUT_TOKENS_PER_SECOND,
-    MCP_ROUND_TRIP_SECONDS,
     OUTPUT_TOKENS,
     OUTPUT_TOKENS_PER_SECOND,
+    RESULT_CHARS_PER_OUTPUT_TOKEN,
+    TOOL_CALLS_PRICE_SHARE,
+    TOOL_CALLS_SECONDS,
+    TOOL_CALLS_TOKENS,
+    UNKNOWN_TOOLS_TOKENS,
     OVERHEAD_TOKENS,
     estimate_plan,
     prices_for,
@@ -24,7 +27,7 @@ from brain.meta_planner.estimate import (
 from brain.meta_planner.models import AgentSpec, DagBlueprint, Node
 from brain.meta_planner.preflight import PreflightDecision, apply_decisions
 from brain.meta_planner.prompt_limits import MAX_EMBEDDED_CHARS, MAX_FILE_CHARS
-from engine.timing import agent_timing
+from dynamic_tools.models import ServerSummary, ServerTool
 
 FIXTURE = Path(__file__).parent / "fixtures" / "recorded_runs.json"
 NOWHERE = Path("/nonexistent")
@@ -52,107 +55,103 @@ def _by_id(plan: DagBlueprint) -> dict[str, AgentSpec]:
 
 def _framing_tokens(agent: AgentSpec, intent: str = "i") -> int:
     chars = len(intent) + len(agent.node_id) + len(agent.task_type or "") + len(agent.responsibility)
-    return -(-chars // CHARS_PER_TOKEN)
+    return math.ceil(chars / CHARS_PER_TOKEN)
 
 
 # ---- recorded runs -------------------------------------------------------------
-# Every run recorded on the developer's machine (9 runs, Opus 5.5): plan shape
-# plus real tokens and times, results and reasoning removed. The formula's
-# speeds and allowances are checked against all of them, not one run.
+# Real runs (Opus 5.5) as plan shapes and figures: no text, names or paths,
+# since the repository is public. The constants were fitted to them.
+
+# From this day agents were told to look facts up with their tools, and the
+# last agent to finish the others' work: earlier runs behaved differently.
+CURRENT = "2026-12-28"
 
 
-def _seconds(agent: dict) -> float:
-    """Working time: time waited on the developer is not the agent's work.
-    Agents recorded before pauses were kept had none recorded."""
-    assert agent["started_at"] and agent["finished_at"], f"{agent['agent_id']} has no start or finish recorded"
-    timing = agent_timing(agent["started_at"], agent["finished_at"], agent.get("pauses", []), now=0)
-    assert timing is not None, f"{agent['agent_id']} has an unreadable start"
-    return timing.working
-
-
-def _recorded_runs() -> list[tuple[dict, DagBlueprint]]:
+def _recorded(tmp_path: Path) -> list[tuple[dict, DagBlueprint]]:
     runs = []
     for run in json.loads(FIXTURE.read_text(encoding="utf-8"))["runs"]:
-        recorded = run["agents"]
-        root = next((a["agent_id"] for a in recorded if "main" in a["agent_id"]), recorded[0]["agent_id"])
-        agents = [
-            AgentSpec(
-                node_id=a["agent_id"],
-                parent_id=None if a["agent_id"] == root else root,
-                responsibility=a["responsibility"],
-                task_type=a["task_type"],
-                depends_on=a["depends_on"],
-                nodes=[Node(**n) for n in a["nodes"]],
+        agents = []
+        for a in run["agents"]:
+            nodes = [Node(node_id=f"o{i}", topic="t", source="claude_context", required=True) for i in range(a["other_nodes"])]
+            for i, chars in enumerate(a["file_chars"]):
+                (tmp_path / f"f{chars}").write_text("x" * chars, encoding="utf-8")
+                nodes.append(Node(node_id=f"f{i}", topic="t", source="codebase_file", source_ref=f"f{chars}", required=True))
+            nodes += [_server_node(f"s{i}", chars) for i, chars in enumerate(a["server_tool_chars"])]
+            agents.append(
+                _agent(a["id"], a["depends_on"], a["task_type"], nodes, "x" * max(1, a["text_chars"])).model_copy(
+                    update={"parent_id": None if a["id"] == "a0" else "a0"}
+                )
             )
-            for a in recorded
-        ]
-        runs.append((run, DagBlueprint(intent=run["intent"], agents=agents)))
+        runs.append((run, _plan(*agents, intent="x" * run["intent_chars"])))
     return runs
 
 
-def _finished(run: dict) -> list[dict]:
-    """Agents that ran to completion in this run (not reused from an earlier one)."""
-    return [a for a in run["agents"] if a["status"] == "completed" and not a["kept_from"] and a["started_at"]]
+def _server_node(name: str, tool_chars: int = 0) -> Node:
+    tools = [ServerTool(name="t", description="x" * tool_chars)] if tool_chars else []
+    server = ServerSummary(name=name, scope="run", tools=tools)
+    return Node(node_id=name, topic="t", source="mcp", source_ref=name, required=True, mcp_server=server)
 
 
-def _as_recorded(plan: DagBlueprint, model: str) -> dict[str, AgentSpec]:
-    """The estimate under the prompt limit those runs had."""
-    with mock.patch.object(estimate, "MAX_EMBEDDED_CHARS", 120_000):
-        return _by_id(estimate_plan(plan, NOWHERE, model))
+def _used(recorded: dict) -> int:
+    return recorded["actual"]["input_tokens"] + recorded["actual"]["output_tokens"]
 
 
-def _compared() -> list[tuple[dict, AgentSpec]]:
+@pytest.fixture
+def compared(tmp_path: Path) -> list[tuple[dict, AgentSpec]]:
+    """Every agent of a current run that finished, with its estimate."""
     pairs = []
-    for run, plan in _recorded_runs():
-        estimated = _as_recorded(plan, run["model"])
-        pairs += [(a, estimated[a["agent_id"]]) for a in _finished(run)]
+    for run, plan in _recorded(tmp_path):
+        if run["recorded"] >= CURRENT:
+            estimated = _by_id(estimate_plan(plan, tmp_path, MODEL))
+            pairs += [(a, estimated[a["id"]]) for a in run["agents"] if a["actual"]]
+    assert len(pairs) >= 60
     return pairs
 
 
-def test_the_recorded_runs_cover_enough_agents() -> None:
-    assert len(_compared()) >= 20
+def _miss(ratio: float) -> float:
+    return max(ratio, 1 / ratio)
 
 
-def test_the_speeds_match_a_fit_over_the_recorded_runs() -> None:
-    # Least squares, no intercept: seconds = input * a + output * b.
-    rows = [(a["input_tokens"], a["output_tokens"], _seconds(a)) for a, _ in _compared()]
-    s_ii = sum(i * i for i, _, _ in rows)
-    s_oo = sum(o * o for _, o, _ in rows)
-    s_io = sum(i * o for i, o, _ in rows)
-    s_it = sum(i * t for i, _, t in rows)
-    s_ot = sum(o * t for _, o, t in rows)
-    det = s_ii * s_oo - s_io**2
-    per_input = (s_it * s_oo - s_ot * s_io) / det
-    per_output = (s_ii * s_ot - s_io * s_it) / det
-
-    assert 1 / per_input == pytest.approx(INPUT_TOKENS_PER_SECOND, rel=0.15)
-    assert 1 / per_output == pytest.approx(OUTPUT_TOKENS_PER_SECOND, rel=0.15)
+def test_most_recorded_agents_are_estimated_within_1_5x_and_none_far_off(compared) -> None:
+    tokens = [_miss(e.estimated_tokens / _used(a)) for a, e in compared]
+    seconds = [_miss(e.estimated_duration_seconds / a["actual"]["seconds"]) for a, e in compared]
+    assert sum(m <= 1.5 for m in tokens) / len(tokens) >= 0.75
+    assert sum(m <= 1.5 for m in seconds) / len(seconds) >= 0.6
+    # A tool-using agent was once estimated 64x too low.
+    assert max(tokens) <= 3
+    # The smallest builder took 27 s; a typical one takes about three minutes.
+    assert max(seconds) <= 7
 
 
-def test_every_recorded_agent_is_estimated_within_range() -> None:
-    for recorded, agent in _compared():
-        actual = recorded["input_tokens"] + recorded["output_tokens"]
-        assert 0.33 <= agent.estimated_tokens / actual <= 3, recorded["agent_id"]
-        assert 0.33 <= agent.estimated_duration_seconds / _seconds(recorded) <= 3, recorded["agent_id"]
+def test_the_recorded_agents_are_estimated_without_bias(compared) -> None:
+    assert statistics.median(e.estimated_tokens / _used(a) for a, e in compared) == pytest.approx(1, abs=0.15)
+    assert statistics.median(
+        e.estimated_duration_seconds / a["actual"]["seconds"] for a, e in compared
+    ) == pytest.approx(1, abs=0.15)
 
 
-def test_the_recorded_agents_are_estimated_without_bias() -> None:
-    pairs = _compared()
-    tokens = statistics.median(e.estimated_tokens / (a["input_tokens"] + a["output_tokens"]) for a, e in pairs)
-    seconds = statistics.median(e.estimated_duration_seconds / _seconds(a) for a, e in pairs)
-    assert 0.8 <= tokens <= 1.25
-    assert 0.8 <= seconds <= 1.25
+def test_every_completed_current_run_is_estimated_within_1_7x(tmp_path: Path) -> None:
+    checked = 0
+    for run, plan in _recorded(tmp_path):
+        if run["status"] != "completed" or run["recorded"] < CURRENT:
+            continue
+        estimated = _by_id(estimate_plan(plan, tmp_path, MODEL))
+        ran = [a for a in run["agents"] if a["actual"]]
+        ratio = sum(estimated[a["id"]].estimated_tokens for a in ran) / sum(_used(a) for a in ran)
+        assert _miss(ratio) <= 1.7, run["run"]
+        checked += 1
+    assert checked >= 7
 
 
-def test_every_completed_recorded_run_is_estimated_within_2x() -> None:
-    completed = [(run, plan) for run, plan in _recorded_runs() if run["status"] == "completed"]
-    assert completed
-    for run, plan in completed:
-        estimated = _as_recorded(plan, run["model"])
-        fresh = [a for a in run["agents"] if not a["kept_from"]]
-        actual = sum(a["input_tokens"] + a["output_tokens"] for a in fresh)
-        total = sum(estimated[a["agent_id"]].estimated_tokens for a in fresh)
-        assert 0.5 <= total / actual <= 2, run["run_id"]
+def test_the_recorded_runs_hold_no_text() -> None:
+    """The repository is public: only shapes, figures, dates and types."""
+    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    for run in data["runs"]:
+        assert set(run) == {"run", "recorded", "status", "intent_chars", "agents"}
+        for a in run["agents"]:
+            texts = [a["id"], *a["depends_on"]]
+            assert all(text[0] == "a" and text[1:].isdigit() for text in texts)
+            assert a["task_type"] is None or a["task_type"] in OUTPUT_TOKENS
 
 
 # ---- per-agent input and output -------------------------------------------------
@@ -181,41 +180,59 @@ def test_missing_task_type_uses_default_allowance() -> None:
     assert result.estimated_tokens == OVERHEAD_TOKENS + _framing_tokens(agent) + 8_000
 
 
-def test_non_file_nodes_cost_flat_and_mcp_adds_round_trips(make_node) -> None:
+def test_nodes_without_a_file_cost_their_line(make_node) -> None:
+    """An MCP node no server was found for is only a line too: the agent
+    isn't given any tools for it."""
     nodes = [
         make_node("ctx", required=True),
         make_node("tool", required=True, source="mcp"),
         make_node("unused", required=False, source="mcp"),
         make_node("docs", required=True, source="local_docs", source_ref=None),
     ]
-    bare = _agent("main", task_type="review")
+    bare = _agent("main", task_type="research")
     with_nodes = bare.model_copy(update={"nodes": nodes})
 
     before, after = (estimate_plan(_plan(a), NOWHERE, MODEL).agents[0] for a in (bare, with_nodes))
 
     assert after.estimated_tokens - before.estimated_tokens == 3 * FLAT_NODE_TOKENS
-    assert after.estimated_duration_seconds - before.estimated_duration_seconds == pytest.approx(
-        3 * FLAT_NODE_TOKENS / INPUT_TOKENS_PER_SECOND + MCP_ROUND_TRIP_SECONDS
-    )
     assert after.flight_path == ["ctx", "tool", "docs"]
 
 
-def test_a_server_summary_on_an_mcp_node_costs_the_same_and_is_kept(make_node) -> None:
-    """Story 4.1a: the stored server summary doesn't change the estimate."""
-    from dynamic_tools.models import ServerSummary, ServerTool
-
-    summary = ServerSummary(name="github", scope="local", tools=[ServerTool(name="t", description="d" * 2000)])
-    plain = _agent("main", task_type="review").model_copy(
-        update={"nodes": [make_node("tool", required=True, source="mcp", source_ref="github")]}
+def _added(task_type: str, *nodes: Node) -> tuple[int, float, float]:
+    """Tokens, seconds and dollars these nodes add beyond their own lines."""
+    bare = _agent("main", task_type=task_type)
+    before, after = (
+        estimate_plan(_plan(a), NOWHERE, MODEL).agents[0] for a in (bare, bare.model_copy(update={"nodes": list(nodes)}))
     )
-    with_summary = plain.model_copy(
-        update={"nodes": [plain.nodes[0].model_copy(update={"mcp_server": summary})]}
+    return (
+        after.estimated_tokens - before.estimated_tokens - len(nodes) * FLAT_NODE_TOKENS,
+        after.estimated_duration_seconds - before.estimated_duration_seconds,
+        after.estimated_cost_usd - before.estimated_cost_usd,
     )
 
-    before, after = (estimate_plan(_plan(a), NOWHERE, MODEL).agents[0] for a in (plain, with_summary))
 
-    assert after.estimated_tokens == before.estimated_tokens
-    assert after.nodes[0].mcp_server == summary
+def test_an_agent_that_looks_things_up_is_charged_for_its_tool_calls() -> None:
+    tokens, seconds, dollars = _added("research", _server_node("github"))
+    assert tokens == UNKNOWN_TOOLS_TOKENS + TOOL_CALLS_TOKENS
+    # The calls take their own time, not the time of reading that much once.
+    assert TOOL_CALLS_SECONDS < seconds < TOOL_CALLS_SECONDS + 5
+    # Sent again between calls, it is mostly read from the cache.
+    full = UNKNOWN_TOOLS_TOKENS + FLAT_NODE_TOKENS + TOOL_CALLS_TOKENS * TOOL_CALLS_PRICE_SHARE
+    assert dollars == pytest.approx(full * prices_for(MODEL)[0] / 1_000_000)
+
+
+def test_a_second_server_adds_its_tools_not_as_many_calls_again() -> None:
+    one, two = _added("research", _server_node("a"))[0], _added("research", _server_node("a"), _server_node("b"))[0]
+    assert two - one == UNKNOWN_TOOLS_TOKENS
+    # Two nodes for one server give it once.
+    again = _server_node("a").model_copy(update={"node_id": "a2"})
+    assert _added("research", _server_node("a"), again)[0] == one
+
+
+def test_other_agents_are_charged_only_for_being_given_the_tools() -> None:
+    assert _added("build", _server_node("github"))[0] == UNKNOWN_TOOLS_TOKENS
+    # Tools already listed are counted at their real size.
+    assert 1_000 / CHARS_PER_TOKEN < _added("build", _server_node("mine", 1_000))[0] < 1_200 / CHARS_PER_TOKEN
 
 
 def test_codebase_file_and_resolving_local_docs_count_their_characters(tmp_path: Path, make_node) -> None:
@@ -283,7 +300,25 @@ def test_fan_in_counts_each_dependency_estimated_output() -> None:
     with_deps = _by_id(estimate_plan(_plan(_agent("main"), a, b, c), NOWHERE, MODEL))["c"]
     without = _by_id(estimate_plan(_plan(_agent("main"), alone), NOWHERE, MODEL))["c"]
 
-    assert with_deps.estimated_tokens - without.estimated_tokens == OUTPUT_TOKENS["research"] + OUTPUT_TOKENS["build"]
+    # Their results, not their reasoning: less than they wrote.
+    results = _result_tokens("research", "build")
+    assert with_deps.estimated_tokens - without.estimated_tokens == pytest.approx(results, abs=1)
+    assert results < OUTPUT_TOKENS["research"] + OUTPUT_TOKENS["build"]
+
+
+def _result_tokens(*task_types: str) -> float:
+    return sum(OUTPUT_TOKENS[t] * RESULT_CHARS_PER_OUTPUT_TOKEN[t] for t in task_types) / CHARS_PER_TOKEN
+
+
+@pytest.mark.parametrize("task_type", ["test", "coordinate"])
+def test_agents_that_work_through_results_write_more_for_more_of_them(task_type: str) -> None:
+    def written(builders: int) -> float:
+        deps = [_agent(f"d{i}", task_type="build") for i in range(builders)]
+        plan = _plan(_agent("main"), *deps, _agent("c", depends_on=[d.node_id for d in deps], task_type=task_type))
+        return _output(_by_id(estimate_plan(plan, NOWHERE, MODEL))["c"])
+
+    assert written(4) == pytest.approx(2 * written(2), rel=0.01)
+    assert written(0) == pytest.approx(OUTPUT_TOKENS[task_type])
 
 
 def test_dependency_order_does_not_depend_on_list_order() -> None:
@@ -294,19 +329,19 @@ def test_dependency_order_does_not_depend_on_list_order() -> None:
 
 
 def test_many_dependencies_are_capped_at_the_engine_limit() -> None:
-    deps = [_agent(f"d{i}", task_type="build") for i in range(6)]  # 6 x 28k x 3 chars, well over the cap
+    deps = [_agent(f"d{i}", task_type="build") for i in range(14)]  # 14 x 33.6k chars, over the cap
     c = _agent("c", depends_on=[d.node_id for d in deps])
     alone = _agent("c")
 
     with_deps = _by_id(estimate_plan(_plan(_agent("main"), *deps, c), NOWHERE, MODEL))["c"]
     without = _by_id(estimate_plan(_plan(_agent("main"), alone), NOWHERE, MODEL))["c"]
 
-    assert with_deps.estimated_tokens - without.estimated_tokens == MAX_EMBEDDED_CHARS // CHARS_PER_TOKEN
+    assert with_deps.estimated_tokens - without.estimated_tokens == pytest.approx(MAX_EMBEDDED_CHARS / CHARS_PER_TOKEN, abs=1)
 
 
 def test_files_and_dependencies_share_the_cap(tmp_path: Path, make_node) -> None:
     (tmp_path / "app.py").write_text("x" * MAX_FILE_CHARS, encoding="utf-8")
-    deps = [_agent(f"d{i}", task_type="build") for i in range(5)]  # 420k chars, already over
+    deps = [_agent(f"d{i}", task_type="build") for i in range(12)]  # 403k chars, already over
     node = make_node("f", required=True, source="codebase_file", source_ref="app.py")
     c = _agent("c", depends_on=[d.node_id for d in deps])
 
@@ -425,8 +460,9 @@ def test_rejecting_half_the_context_shrinks_output_and_dependents(make_node) -> 
     allowance = OUTPUT_TOKENS["plan"]
     before, after = _by_id(plan), _by_id(approved)
     assert _output(after["a"]) == pytest.approx(0.75 * allowance)
-    # B's input drops by the quarter of A's allowance A no longer writes.
-    assert before["main"].estimated_tokens - after["main"].estimated_tokens == pytest.approx(0.25 * allowance, abs=1)
+    # B's input drops by the result of the quarter A no longer writes.
+    dropped = before["main"].estimated_tokens - after["main"].estimated_tokens
+    assert dropped == pytest.approx(0.25 * _result_tokens("plan"), abs=1)
     assert approved.aggregate_estimated_tokens < plan.aggregate_estimated_tokens
     assert approved.aggregate_estimated_duration_seconds < plan.aggregate_estimated_duration_seconds
     assert approved.aggregate_estimated_cost_usd < plan.aggregate_estimated_cost_usd
@@ -499,5 +535,5 @@ def test_cost_uses_the_model_input_and_output_prices() -> None:
 
 
 def test_estimate_is_deterministic(tmp_path: Path) -> None:
-    for _, plan in _recorded_runs():
+    for _, plan in _recorded(tmp_path):
         assert estimate_plan(plan, tmp_path, MODEL) == estimate_plan(plan, tmp_path, MODEL)
