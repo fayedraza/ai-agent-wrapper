@@ -7,9 +7,9 @@ import { previewPush, pushRun, type PushFile, type PushPreview, type PushRequest
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "./buttons";
 
 const FOCUS =
-  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2";
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2";
 const FIELD = `mt-space-1 w-full rounded-sm border border-black/15 bg-surface px-space-3 py-space-2 text-small text-text1 dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark ${FOCUS}`;
-const LINK = `break-all text-accent underline ${FOCUS}`;
+const LINK = `break-all text-accent-ink underline ${FOCUS}`;
 const CHECK = `mt-[2px] h-[16px] w-[16px] flex-shrink-0 accent-accent ${FOCUS}`;
 
 const NEW_REPO = "\nnew";
@@ -190,7 +190,7 @@ export default function PushPanel({ runId, startOpen = false }: { runId: string;
         id="push-panel"
         aria-label="Push to GitHub"
         hidden={!open}
-        className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent order-last w-full rounded-md border border-black/10 bg-surface px-space-5 py-space-4 text-small text-text1 dark:border-white/10 dark:bg-surface-dark dark:text-text1-dark"
+        className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink order-last w-full rounded-md border border-black/10 bg-surface px-space-5 py-space-4 text-small text-text1 dark:border-white/10 dark:bg-surface-dark dark:text-text1-dark"
       >
         {error && (
           <p

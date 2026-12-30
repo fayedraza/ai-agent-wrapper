@@ -73,8 +73,8 @@ function AgentCard({ data: { agent, revoked }, selected }: NodeProps<AgentNode>)
       className={`flex flex-col overflow-hidden rounded-[18px] border bg-surface px-space-4 py-space-3 text-left dark:bg-surface-dark ${
         agent.status === null
           ? "border-dashed border-[#D9D2C0] dark:border-white/25"
-          : "border-[#EFE7DA] shadow-[0_2px_8px_rgba(0,0,0,.05)] dark:border-white/10"
-      } ${selected ? "ring-2 ring-accent" : ""}`}
+          : "border-line shadow-[0_2px_8px_rgba(0,0,0,.05)] dark:border-white/10"
+      } ${selected ? "ring-2 ring-accent-ink" : ""}`}
     >
       <Handle type="target" position={Position.Top} isConnectable={false} className="!opacity-0" />
       <span aria-hidden className={`mb-[6px] h-[4px] w-[34px] flex-shrink-0 rounded-full ${STATUS_STYLES[status].rail}`} />
@@ -330,7 +330,7 @@ export default function RunCanvas({ agents, revoked = NO_REVOKED, selectedId, on
         aria-label="Canvas: agents and the order they run in"
         // As tall as the map needs, within the window.
         style={{ height: `clamp(260px, ${Math.round(layout.height * 1.25)}px, min(900px, 80vh))` }}
-        className="run-canvas overflow-hidden rounded-lg border border-[#EFE7DA] bg-bg dark:border-white/10 dark:bg-bg-dark"
+        className="run-canvas overflow-hidden rounded-lg border border-line bg-bg dark:border-white/10 dark:bg-bg-dark"
       >
         <ReactFlow
           id={FLOW_ID}

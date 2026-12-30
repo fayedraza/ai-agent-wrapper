@@ -119,6 +119,8 @@ Both light and dark modes are real, fully-specified, switchable options — dark
 
 The palette has two jobs: a calm, warm neutral base that lets the run graph dominate, and a six-color status vocabulary that carries real information (a node's status) rather than decoration.
 
+**Colour themes (2026-12-30, on the developer's request).** `bg`, `surface`, card lines and `accent` follow a theme chosen in Settings: White and gold (default), Green, Blue (the original values in this document, with a deeper accent) and Purple. Values are in `frontend/app/themes.css`. Text on a filled accent uses `on-accent`, and the accent as text or an outline uses `accent-ink`; both are at least 4.5:1. The status palette is the same in every theme.
+
 - **`bg` (`#FFF8F0` light / `#1E1B2E` dark)** — the page canvas. Warm off-white in light mode (never stark white or cool gray) sets the "flight tracker," not "terminal," register immediately.
 - **`surface` (`#FFFFFF` light / `#2A2640` dark)** — cards, rows, panels, drawers sit on this, one tone lifted off `bg`.
 - **`accent` (`#2D9CDB` light / `#5AB8F5` dark)** — sky blue. The single chromatic color for primary actions, focus rings, selection state, and the `executing` status (the two concepts are intentionally the same color family — "this is happening now" reads consistently whether it's a button or a node).

@@ -1,8 +1,9 @@
 @import "tailwindcss";
+@import "./themes.css";
 @config "../tailwind.config.ts";
 
 :root {
-  --background: #fff8f0; /* DESIGN.md `bg` */
+  --background: var(--theme-bg);
   --foreground: #1a1a2e; /* DESIGN.md `text1` */
 }
 
@@ -13,7 +14,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #1e1b2e; /* DESIGN.md `bg-dark` */
+    --background: var(--theme-bg-dark);
     --foreground: #f5f0ff; /* DESIGN.md `text1-dark` */
   }
 }
@@ -28,8 +29,9 @@ body {
    colours from variables rather than Tailwind classes. */
 .run-canvas {
   --canvas-line: #a39c8b;
+  /* The colour of "executing", in every theme. */
   --canvas-active: #2d9cdb;
-  --canvas-dots: #e4dccb;
+  --canvas-dots: var(--theme-line);
 }
 
 /* One finger scrolls the page; see `panOnDrag` in RunCanvas. */
@@ -42,7 +44,7 @@ body {
 }
 
 .run-canvas .react-flow__node:focus-visible {
-  outline: 2px solid #2d9cdb;
+  outline: 2px solid var(--theme-accent-ink);
   outline-offset: 4px;
   border-radius: 18px;
 }
@@ -51,12 +53,12 @@ body {
   .run-canvas {
     --canvas-line: #77718c;
     --canvas-active: #5cb8ec;
-    --canvas-dots: #3a3552;
-    --xy-controls-button-background-color: #2a2640;
-    --xy-controls-button-background-color-hover: #3a3552;
+    --canvas-dots: color-mix(in srgb, var(--theme-surface-dark), white 12%);
+    --xy-controls-button-background-color: var(--theme-surface-dark);
+    --xy-controls-button-background-color-hover: color-mix(in srgb, var(--theme-surface-dark), white 12%);
     --xy-controls-button-color: #f5f0ff;
     --xy-controls-button-color-hover: #f5f0ff;
-    --xy-controls-button-border-color: #3a3552;
+    --xy-controls-button-border-color: color-mix(in srgb, var(--theme-surface-dark), white 12%);
     --xy-attribution-background-color: transparent;
   }
 }
@@ -71,10 +73,10 @@ body {
    route in the accent colour, what is still ahead dashed grey, plain lines
    between neighbours. */
 .context-graph {
-  --cg-route: #2d9cdb;
+  --cg-route: var(--theme-accent-ink);
   --cg-upcoming: #9b9baa;
   --cg-link: #c9bfa8;
-  --cg-dots: #e4dccb;
+  --cg-dots: var(--theme-line);
 }
 
 /* Inline graphs only: in the View graph panel one finger moves the graph. */
@@ -113,15 +115,14 @@ body {
 
 @media (prefers-color-scheme: dark) {
   .context-graph {
-    --cg-route: #5cb8ec;
     --cg-upcoming: #8b84a8;
     --cg-link: #4a4466;
-    --cg-dots: #3a3552;
-    --xy-controls-button-background-color: #2a2640;
-    --xy-controls-button-background-color-hover: #3a3552;
+    --cg-dots: color-mix(in srgb, var(--theme-surface-dark), white 12%);
+    --xy-controls-button-background-color: var(--theme-surface-dark);
+    --xy-controls-button-background-color-hover: color-mix(in srgb, var(--theme-surface-dark), white 12%);
     --xy-controls-button-color: #f5f0ff;
     --xy-controls-button-color-hover: #f5f0ff;
-    --xy-controls-button-border-color: #3a3552;
+    --xy-controls-button-border-color: color-mix(in srgb, var(--theme-surface-dark), white 12%);
     --xy-attribution-background-color: transparent;
   }
 }

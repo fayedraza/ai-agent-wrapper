@@ -30,7 +30,7 @@ type ProjectState =
   | { phase: "loaded"; current: CurrentProject };
 
 const HEADER_BUTTON =
-  "rounded-sm border border-black/10 bg-surface px-space-4 py-space-2 text-small font-semibold text-text1 transition-colors hover:bg-bg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:opacity-50 dark:border-white/10 dark:bg-surface-dark dark:text-text1-dark dark:hover:bg-bg-dark";
+  "rounded-sm border border-black/10 bg-surface px-space-4 py-space-2 text-small font-semibold text-text1 transition-colors hover:bg-bg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 disabled:opacity-50 dark:border-white/10 dark:bg-surface-dark dark:text-text1-dark dark:hover:bg-bg-dark";
 
 /**
  * App shell (Story 1.2's first real frontend surface). A persistent header
@@ -250,7 +250,7 @@ function HomeContent() {
                   closeOverlays();
                   setBranchStep({ cloned: false });
                 }}
-                className="truncate rounded-full border border-black/10 px-space-2 font-mono text-small text-text2 hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 dark:border-white/10 dark:text-text2-dark dark:hover:bg-surface-dark"
+                className="truncate rounded-full border border-black/10 px-space-2 font-mono text-small text-text2 hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 dark:border-white/10 dark:text-text2-dark dark:hover:bg-surface-dark"
               >
                 {!project.branch ? "No branch" : project.branch === "HEAD" ? "No branch (detached)" : project.branch}
               </button>
@@ -266,7 +266,7 @@ function HomeContent() {
                   closeOverlays();
                   setBranchStep({ cloned: false });
                 }}
-                className="truncate rounded-full border border-dashed border-black/20 px-space-2 text-small text-text2 hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 dark:border-white/20 dark:text-text2-dark dark:hover:bg-surface-dark"
+                className="truncate rounded-full border border-dashed border-black/20 px-space-2 text-small text-text2 hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 dark:border-white/20 dark:text-text2-dark dark:hover:bg-surface-dark"
               >
                 Create a git repo here
               </button>
@@ -332,7 +332,7 @@ function HomeContent() {
             type="button"
             aria-label="Dismiss"
             onClick={() => setProjectNotice(null)}
-            className="rounded-sm px-space-2 text-text2 hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent dark:text-text2-dark dark:hover:bg-surface-dark"
+            className="rounded-sm px-space-2 text-text2 hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink dark:text-text2-dark dark:hover:bg-surface-dark"
           >
             &times;
           </button>
@@ -386,7 +386,7 @@ function HomeContent() {
           onChange={(event) => setIntent(event.target.value)}
           rows={4}
           placeholder="e.g. add OAuth2 login to the app"
-          className="mt-space-4 w-full rounded-md border-[1.5px] border-black/10 bg-bg px-space-3 py-space-3 font-sans text-small text-text1 focus-visible:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text1-dark"
+          className="mt-space-4 w-full rounded-md border-[1.5px] border-black/10 bg-bg px-space-3 py-space-3 font-sans text-small text-text1 focus-visible:border-accent-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text1-dark"
         />
 
         <button
@@ -395,7 +395,7 @@ function HomeContent() {
           // Deliberately NOT disabled while loading: resubmitting aborts the
           // in-flight decompose (handleSubmit) and only the latest result is shown.
           disabled={!intent.trim() || runStarting}
-          className="mt-space-3 self-start rounded-sm bg-accent px-space-4 py-space-2 text-small font-semibold text-white shadow-[0_2px_8px_rgba(45,156,219,.28)] transition-transform active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:opacity-50"
+          className="mt-space-3 self-start rounded-sm bg-accent px-space-4 py-space-2 text-small font-semibold text-on-accent shadow-[0_2px_8px_rgba(var(--theme-glow),.28)] transition-transform active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 disabled:opacity-50"
         >
           {decomposeState.phase === "loading" ? "Decomposing…" : "Decompose task"}
         </button>
@@ -421,7 +421,7 @@ function HomeContent() {
               <button
                 type="button"
                 onClick={() => openPreflight(decomposeState.blueprint)}
-                className="mt-space-4 rounded-sm bg-accent px-space-4 py-space-2 text-small font-semibold text-white shadow-[0_2px_8px_rgba(45,156,219,.28)] transition-transform active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+                className="mt-space-4 rounded-sm bg-accent px-space-4 py-space-2 text-small font-semibold text-on-accent shadow-[0_2px_8px_rgba(var(--theme-glow),.28)] transition-transform active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2"
               >
                 Review access
               </button>

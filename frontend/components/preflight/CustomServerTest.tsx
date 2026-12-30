@@ -24,9 +24,9 @@ import {
  */
 
 const BUTTON =
-  "rounded-md border border-black/15 bg-surface px-space-3 py-[3px] text-label font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark";
+  "rounded-md border border-black/15 bg-surface px-space-3 py-[3px] text-label font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark";
 const INPUT =
-  "min-w-0 flex-1 rounded-md border border-black/15 bg-bg px-space-2 py-[3px] font-mono text-[12px] text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 dark:border-white/15 dark:bg-bg-dark dark:text-text1-dark";
+  "min-w-0 flex-1 rounded-md border border-black/15 bg-bg px-space-2 py-[3px] font-mono text-[12px] text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 dark:border-white/15 dark:bg-bg-dark dark:text-text1-dark";
 
 type Phase =
   | { phase: "idle" }
@@ -178,7 +178,7 @@ export function CustomServerTest({ planId, item }: { planId: string; item: Prefl
   const running = state.phase === "running";
   return (
     <details data-testid="custom-server-test" className="mt-space-1 rounded-md border border-black/10 dark:border-white/10">
-      <summary className="cursor-pointer rounded-sm px-space-2 py-space-1 text-label font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 dark:text-text1-dark">
+      <summary className="cursor-pointer rounded-sm px-space-2 py-space-1 text-label font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 dark:text-text1-dark">
         Test it
       </summary>
       <div className="flex flex-col gap-space-3 px-space-2 pb-space-2">

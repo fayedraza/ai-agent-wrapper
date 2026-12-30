@@ -20,9 +20,17 @@ export default {
   theme: {
     extend: {
       colors: {
-        bg: "#FFF8F0",
-        surface: "#FFFFFF",
-        accent: "#2D9CDB",
+        // These follow the chosen colour theme (`app/themes.css`).
+        bg: "var(--theme-bg)",
+        surface: "var(--theme-surface)",
+        // Lines around and inside cards.
+        line: "var(--theme-line)",
+        // Filled buttons, and the text on them.
+        accent: "var(--theme-accent)",
+        "on-accent": "var(--theme-on-accent)",
+        // The accent as text, outline or border: dark enough to read.
+        "accent-ink": "var(--theme-accent-ink)",
+        // Status colours mean something, so no theme changes them.
         text1: "#1A1A2E",
         text2: "#6B6B7D",
         "status-waiting-input": "#F5A623",
@@ -31,9 +39,8 @@ export default {
         "status-completed": "#27AE60",
         "status-cancelled": "#9B9BAA",
         "status-failed": "#E74C3C",
-        "bg-dark": "#1E1B2E",
-        "surface-dark": "#2A2640",
-        "accent-dark": "#5AB8F5",
+        "bg-dark": "var(--theme-bg-dark)",
+        "surface-dark": "var(--theme-surface-dark)",
         "text1-dark": "#F5F0FF",
         "text2-dark": "#B0A8C9",
         "status-waiting-input-dark": "#FFC15E",
