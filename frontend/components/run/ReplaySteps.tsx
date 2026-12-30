@@ -26,7 +26,7 @@ export default function ReplaySteps({ agent }: { agent: RunAgentView }) {
             <li key={index} data-testid="replay-step" className="flex gap-space-3">
               <span
                 aria-hidden
-                className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-accent text-label font-bold text-white"
+                className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-accent text-label font-bold text-on-accent"
               >
                 {index + 1}
               </span>

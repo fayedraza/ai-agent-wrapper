@@ -96,14 +96,14 @@ export function ProjectDrawer({ label, closeLabel, onClose, children }: ProjectD
         role="dialog"
         aria-modal="true"
         aria-label={label}
-        className="relative flex h-full w-full max-w-[560px] flex-col border-l border-black/5 bg-surface shadow-[0_6px_24px_rgba(45,156,219,.10),-8px_0_32px_rgba(26,26,46,.14)] dark:border-white/10 dark:bg-surface-dark"
+        className="relative flex h-full w-full max-w-[560px] flex-col border-l border-black/5 bg-surface shadow-[0_6px_24px_rgba(var(--theme-glow),.10),-8px_0_32px_rgba(26,26,46,.14)] dark:border-white/10 dark:bg-surface-dark"
       >
         <div className="flex justify-end px-space-5 pt-space-4">
           <button
             type="button"
             aria-label={closeLabel}
             onClick={onClose}
-            className="flex h-[30px] w-[30px] items-center justify-center rounded-sm border border-black/10 bg-bg text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text2-dark"
+            className="flex h-[30px] w-[30px] items-center justify-center rounded-sm border border-black/10 bg-bg text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text2-dark"
           >
             &times;
           </button>

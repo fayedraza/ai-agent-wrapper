@@ -92,7 +92,7 @@ export default function RunsDrawer({ onClose, currentRunId, onOpenRun }: RunsDra
         role="dialog"
         aria-modal="true"
         aria-labelledby={HEADING_ID}
-        className="relative flex h-full w-full max-w-[520px] flex-col border-l border-black/5 bg-surface shadow-[0_6px_24px_rgba(45,156,219,.10),-8px_0_32px_rgba(26,26,46,.14)] dark:border-white/10 dark:bg-surface-dark"
+        className="relative flex h-full w-full max-w-[520px] flex-col border-l border-black/5 bg-surface shadow-[0_6px_24px_rgba(var(--theme-glow),.10),-8px_0_32px_rgba(26,26,46,.14)] dark:border-white/10 dark:bg-surface-dark"
       >
         <div className="flex items-start justify-between gap-space-3 border-b border-black/5 px-space-5 py-space-5 dark:border-white/10">
           <div>
@@ -105,7 +105,7 @@ export default function RunsDrawer({ onClose, currentRunId, onOpenRun }: RunsDra
             type="button"
             aria-label="Close runs"
             onClick={onClose}
-            className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center rounded-sm border border-black/10 bg-bg text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text2-dark"
+            className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center rounded-sm border border-black/10 bg-bg text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text2-dark"
           >
             &times;
           </button>
@@ -124,7 +124,7 @@ export default function RunsDrawer({ onClose, currentRunId, onOpenRun }: RunsDra
                   setError(null);
                   setAttempt((n) => n + 1);
                 }}
-                className="rounded-sm border border-black/15 bg-surface px-space-3 py-space-1 font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark"
+                className="rounded-sm border border-black/15 bg-surface px-space-3 py-space-1 font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark"
               >
                 Try again
               </button>
@@ -143,7 +143,7 @@ export default function RunsDrawer({ onClose, currentRunId, onOpenRun }: RunsDra
                         openedRunRef.current = run.run_id !== currentRunId;
                         onOpenRun(run.run_id);
                       }}
-                      className="block rounded-md border border-black/10 px-space-4 py-space-3 hover:bg-bg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 dark:border-white/10 dark:hover:bg-bg-dark"
+                      className="block rounded-md border border-black/10 px-space-4 py-space-3 hover:bg-bg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/10 dark:hover:bg-bg-dark"
                     >
                       <span className="flex items-start justify-between gap-space-3">
                         <span className="line-clamp-2 min-w-0 break-words font-semibold text-text1 dark:text-text1-dark">

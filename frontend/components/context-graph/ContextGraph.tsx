@@ -64,10 +64,10 @@ type DrawnNode = Node<DrawnNodeData, "context">;
 type PathEdgeType = Edge<{ d: string }, "link" | "route" | "detour">;
 
 const BORDERS: Record<NodeState | "planned", string> = {
-  planned: "border-[#EFE7DA] dark:border-white/10",
+  planned: "border-line dark:border-white/10",
   current: "border-status-executing ring-2 ring-status-executing/40 dark:border-status-executing-dark dark:ring-status-executing-dark/40",
   stopped: "border-status-cancelled dark:border-status-cancelled-dark",
-  passed: "border-[#EFE7DA] dark:border-white/10",
+  passed: "border-line dark:border-white/10",
   upcoming: "border-dashed border-[#C4C3CE] dark:border-white/25",
   not_reported: "border-dashed border-[#C4C3CE] dark:border-white/25",
 };
@@ -381,7 +381,7 @@ export default function ContextGraph({ agentId, nodes, flightPath, progress, tal
       aria-label={`Context graph of ${agentId}, drawn. The same nodes are listed below.`}
       data-testid="context-graph"
       style={{ height: tall ? `clamp(320px, ${height}px, 70vh)` : `clamp(220px, ${height}px, 460px)` }}
-      className={`context-graph ${tall ? "" : "context-graph--inline"} overflow-hidden rounded-lg border border-[#EFE7DA] bg-bg dark:border-white/10 dark:bg-bg-dark`}
+      className={`context-graph ${tall ? "" : "context-graph--inline"} overflow-hidden rounded-lg border border-line bg-bg dark:border-white/10 dark:bg-bg-dark`}
     >
       {columns !== null && (
       <ReactFlow

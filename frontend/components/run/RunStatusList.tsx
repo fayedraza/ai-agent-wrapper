@@ -25,6 +25,7 @@ import {
   type RunViewMode,
   type ToolCallRecord,
 } from "@/lib/runs-api";
+import { showTabState, tabStateOf } from "@/lib/tab-icon";
 import AgentGraphPanel from "./AgentGraphPanel";
 import { KeepOfferLine, useKeepOffers } from "./KeepOffers";
 import FilesPanel from "./FilesPanel";
@@ -104,10 +105,10 @@ function draftKey(agent: RunAgentView): string {
 }
 
 const ROW_BUTTON =
-  "rounded-sm border border-black/10 bg-bg px-space-3 py-[5px] text-label font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text1-dark";
+  "rounded-sm border border-black/10 bg-bg px-space-3 py-[5px] text-label font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text1-dark";
 
 const STOP_BUTTON =
-  "rounded-sm border border-status-failed/40 bg-surface px-space-3 py-[5px] text-label font-semibold text-[#B03A2E] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 aria-disabled:opacity-60 dark:border-status-failed-dark/50 dark:bg-bg-dark dark:text-status-failed-dark";
+  "rounded-sm border border-status-failed/40 bg-surface px-space-3 py-[5px] text-label font-semibold text-[#B03A2E] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 aria-disabled:opacity-60 dark:border-status-failed-dark/50 dark:bg-bg-dark dark:text-status-failed-dark";
 
 /** State of one Stop button. It stays "stopping" after the request succeeds,
  * until the live update removes the button. */
@@ -127,7 +128,7 @@ function useStop(stop: () => Promise<void>) {
 }
 
 const TEXT_LINK =
-  "font-semibold text-[#1D6FA0] underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 dark:text-status-executing-dark";
+  "font-semibold text-[#1D6FA0] underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:text-status-executing-dark";
 
 interface StopButtonProps {
   stopping: boolean;
@@ -290,7 +291,7 @@ function RunAgentRow({
       className={
         planned
           ? "flex gap-space-4 rounded-[18px] border-[1.5px] border-dashed border-[#D9D2C0] bg-surface px-space-5 py-space-4 dark:border-white/15 dark:bg-surface-dark"
-          : `flex gap-space-4 rounded-[18px] border border-[#EFE7DA] bg-surface px-space-5 py-space-4 dark:border-white/10 dark:bg-surface-dark ${
+          : `flex gap-space-4 rounded-[18px] border border-line bg-surface px-space-5 py-space-4 dark:border-white/10 dark:bg-surface-dark ${
               inTrouble ? TROUBLE_RING : asking ? QUESTION_RING : "shadow-[0_2px_8px_rgba(0,0,0,.05)]"
             }`
       }
@@ -302,7 +303,7 @@ function RunAgentRow({
             <span
               ref={nameRef}
               tabIndex={-1}
-              className="text-[15px] font-bold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 dark:text-text1-dark"
+              className="text-[15px] font-bold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:text-text1-dark"
             >
               {agent.agent_id}
             </span>
@@ -319,7 +320,7 @@ function RunAgentRow({
                     : `Answer the question from ${agent.agent_id}`
                 }
                 onClick={(event) => onOpenDrawer(event.currentTarget)}
-                className="rounded-full border border-status-waiting-input/45 bg-status-waiting-input/14 px-[8px] py-[2px] text-[10.5px] font-bold text-[#92600C] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 dark:border-status-waiting-input-dark/60 dark:text-status-waiting-input-dark"
+                className="rounded-full border border-status-waiting-input/45 bg-status-waiting-input/14 px-[8px] py-[2px] text-[10.5px] font-bold text-[#92600C] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-status-waiting-input-dark/60 dark:text-status-waiting-input-dark"
               >
                 {agent.setup && !agent.question ? "⚠ Setup" : "? Question"}
               </button>
@@ -331,7 +332,7 @@ function RunAgentRow({
                 type="button"
                 aria-label={`Decide on ${agent.agent_id}`}
                 onClick={(event) => onOpenDrawer(event.currentTarget)}
-                className="rounded-sm border border-status-trouble/60 bg-status-trouble/10 px-space-3 py-[5px] text-label font-semibold text-[#B8571D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 dark:border-status-trouble-dark/60 dark:text-status-trouble-dark"
+                className="rounded-sm border border-status-trouble/60 bg-status-trouble/10 px-space-3 py-[5px] text-label font-semibold text-[#B8571D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-status-trouble-dark/60 dark:text-status-trouble-dark"
               >
                 Decide
               </button>
@@ -429,7 +430,7 @@ function RunAgentRow({
             tabIndex={0}
             role="region"
             aria-label={`Result from ${agent.agent_id}`}
-            className="mt-space-3 max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-bg px-space-3 py-space-2 text-small leading-relaxed text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent dark:bg-bg-dark dark:text-text1-dark"
+            className="mt-space-3 max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-bg px-space-3 py-space-2 text-small leading-relaxed text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge dark:bg-bg-dark dark:text-text1-dark"
           >
             {agent.result}
           </div>
@@ -500,6 +501,9 @@ export default function RunStatusList({
   currentProjectPath = null,
 }: RunStatusListProps) {
   const { run, error, missing, reconnecting, retry, reload, clockOffset } = useRun(runId);
+  // The browser tab shows how the run is going, for when it isn't in view.
+  const tabState = run ? tabStateOf(run) : null;
+  useEffect(() => (tabState ? showTabState(tabState) : undefined), [tabState]);
   const headingRef = useRef<HTMLHeadingElement>(null);
   // Read once, at mount: later renders must not steal focus.
   const focusOnOpenRef = useRef(focusOnOpen);
@@ -674,7 +678,7 @@ export default function RunStatusList({
         id="run-heading"
         ref={headingRef}
         tabIndex={-1}
-        className="text-label font-bold uppercase tracking-wide text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 dark:text-text2-dark"
+        className="text-label font-bold uppercase tracking-wide text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:text-text2-dark"
       >
         Run
       </h2>
@@ -750,7 +754,7 @@ export default function RunStatusList({
           ref={statusRef}
           tabIndex={-1}
           aria-live="polite"
-          className="text-small text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 dark:text-text2-dark"
+          className="text-small text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:text-text2-dark"
         >
           {missing
             ? ""
@@ -789,7 +793,7 @@ export default function RunStatusList({
           <button
             type="button"
             onClick={retry}
-            className="rounded-md border border-black/15 bg-surface px-space-3 py-space-1 text-small font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark"
+            className="rounded-md border border-black/15 bg-surface px-space-3 py-space-1 text-small font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark"
           >
             Try again
           </button>
@@ -878,7 +882,7 @@ export default function RunStatusList({
                 type="button"
                 aria-pressed={mode === option}
                 onClick={() => onModeChange(option)}
-                className={`rounded-[6px] px-space-4 py-[5px] text-small font-semibold capitalize focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 ${
+                className={`rounded-[6px] px-space-4 py-[5px] text-small font-semibold capitalize focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 ${
                   mode === option
                     ? "bg-surface text-text1 shadow-[0_1px_3px_rgba(0,0,0,.12)] dark:bg-surface-dark dark:text-text1-dark"
                     : "text-text2 dark:text-text2-dark"

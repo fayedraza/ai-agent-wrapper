@@ -34,7 +34,7 @@ export default function ProposedChangeCard({
   const busy = status === "applying";
 
   return (
-    <div className="overflow-hidden rounded-md border-[1.5px] border-accent/35 bg-surface shadow-[0_2px_8px_rgba(0,0,0,.05)] dark:bg-surface-dark">
+    <div className="overflow-hidden rounded-md border-[1.5px] border-accent-edge/35 bg-surface shadow-[0_2px_8px_rgba(0,0,0,.05)] dark:bg-surface-dark">
       <div className="flex flex-wrap items-center gap-space-2 border-b border-black/5 bg-accent/5 px-space-4 py-space-3 dark:border-white/10">
         <span className="font-mono text-[12.5px] font-semibold text-text1 dark:text-text1-dark">
           {action.file_path}
@@ -76,7 +76,7 @@ export default function ProposedChangeCard({
               type="button"
               onClick={onReject}
               disabled={busy}
-              className="flex-1 rounded-sm border border-black/10 bg-surface px-space-4 py-space-2 text-small font-semibold text-text2 transition-colors hover:bg-bg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:opacity-50 dark:border-white/10 dark:bg-surface-dark dark:text-text2-dark dark:hover:bg-bg-dark"
+              className="flex-1 rounded-sm border border-black/10 bg-surface px-space-4 py-space-2 text-small font-semibold text-text2 transition-colors hover:bg-bg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 disabled:opacity-50 dark:border-white/10 dark:bg-surface-dark dark:text-text2-dark dark:hover:bg-bg-dark"
             >
               Reject
             </button>
@@ -84,7 +84,7 @@ export default function ProposedChangeCard({
               type="button"
               onClick={onApprove}
               disabled={busy}
-              className="flex-1 rounded-sm bg-accent px-space-4 py-space-2 text-small font-semibold text-white shadow-[0_2px_8px_rgba(45,156,219,.28)] transition-transform active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:opacity-50"
+              className="flex-1 rounded-sm bg-accent px-space-4 py-space-2 text-small font-semibold text-on-accent shadow-[inset_0_0_0_1px_var(--theme-accent-rim),0_2px_8px_rgba(var(--theme-glow),.28)] transition-transform active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 disabled:opacity-50"
             >
               {busy ? "Applying…" : "Approve & Apply"}
             </button>

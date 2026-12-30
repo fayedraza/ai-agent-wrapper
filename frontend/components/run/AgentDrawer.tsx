@@ -68,13 +68,13 @@ function setupIntro(setup: NonNullable<RunAgentView["setup"]>): string {
 const SECTION_LABEL = "mb-space-2 text-[11px] font-bold uppercase tracking-wide text-text2 dark:text-text2-dark";
 
 const STAT_CARD =
-  "flex-1 rounded-[14px] border border-[#EFE7DA] bg-bg px-[14px] py-[10px] dark:border-white/10 dark:bg-bg-dark";
+  "flex-1 rounded-[14px] border border-line bg-bg px-[14px] py-[10px] dark:border-white/10 dark:bg-bg-dark";
 
-const FOCUS_RING = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2";
+const FOCUS_RING = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2";
 
-const FIELD = `w-full resize-none rounded-[14px] border-[1.5px] border-[#DDD6C4] bg-surface px-[14px] py-space-3 text-[13.5px] text-text1 placeholder:text-[#9C96A8] focus-visible:border-accent dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark ${FOCUS_RING}`;
+const FIELD = `w-full resize-none rounded-[14px] border-[1.5px] border-[#DDD6C4] bg-surface px-[14px] py-space-3 text-[13.5px] text-text1 placeholder:text-[#9C96A8] focus-visible:border-accent-edge dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark ${FOCUS_RING}`;
 
-const MAIN_BUTTON = `w-full rounded-[12px] bg-accent px-[18px] py-[11px] text-[13.5px] font-semibold text-white shadow-[0_2px_8px_rgba(45,156,219,.28)] aria-disabled:opacity-60 ${FOCUS_RING}`;
+const MAIN_BUTTON = `w-full rounded-[12px] bg-accent px-[18px] py-[11px] text-[13.5px] font-semibold text-on-accent shadow-[inset_0_0_0_1px_var(--theme-accent-rim),0_2px_8px_rgba(var(--theme-glow),.28)] aria-disabled:opacity-60 ${FOCUS_RING}`;
 
 /** What the drawer shows, which follows the agent's status as it changes. */
 export type Framing = "trouble" | "question" | "setup" | "reasoning";
@@ -347,7 +347,7 @@ export default function AgentDrawer({
       </h3>
       <div
         data-testid="trouble-reasoning"
-        className={`rounded-[14px] border border-l-[3px] border-[#EFE7DA] bg-bg px-space-4 py-[14px] dark:border-white/10 dark:bg-bg-dark ${accent.rail}`}
+        className={`rounded-[14px] border border-l-[3px] border-line bg-bg px-space-4 py-[14px] dark:border-white/10 dark:bg-bg-dark ${accent.rail}`}
       >
         <p className={`mb-[7px] flex items-center gap-[6px] text-[11.5px] font-bold ${accent.label}`}>
           <span aria-hidden className={`h-[6px] w-[6px] rounded-full ${accent.dot}`} />
@@ -418,9 +418,9 @@ export default function AgentDrawer({
         aria-describedby={describedBy}
         data-testid="trouble-drawer"
         data-framing={framing}
-        className="relative flex h-full w-full max-w-[440px] flex-col border-l border-[#EFE7DA] bg-surface shadow-[0_6px_24px_rgba(45,156,219,.10),-8px_0_32px_rgba(26,26,46,.14)] dark:border-white/10 dark:bg-surface-dark"
+        className="relative flex h-full w-full max-w-[440px] flex-col border-l border-line bg-surface shadow-[0_6px_24px_rgba(var(--theme-glow),.10),-8px_0_32px_rgba(26,26,46,.14)] dark:border-white/10 dark:bg-surface-dark"
       >
-        <div className="border-b border-[#F1ECE0] px-space-5 pb-space-4 pt-space-5 dark:border-white/10">
+        <div className="border-b border-line px-space-5 pb-space-4 pt-space-5 dark:border-white/10">
           <div className="flex items-start justify-between gap-space-3">
             <div className="min-w-0">
               <h2 id={HEADING_ID} className="break-words text-[18px] font-bold text-text1 dark:text-text1-dark">
@@ -451,7 +451,7 @@ export default function AgentDrawer({
               </section>
               {telemetry}
               {reasoning}
-              <section aria-labelledby={`${id}-decision`} className="border-t border-[#F1ECE0] pt-[18px] dark:border-white/10">
+              <section aria-labelledby={`${id}-decision`} className="border-t border-line pt-[18px] dark:border-white/10">
                 <h3 id={`${id}-decision`} className={SECTION_LABEL}>
                   Decision needed
                 </h3>
@@ -490,7 +490,7 @@ export default function AgentDrawer({
                 </button>
                 <div
                   aria-hidden
-                  className="my-[10px] flex items-center gap-[10px] text-[11px] uppercase tracking-wide text-text2 before:h-px before:flex-1 before:bg-[#F1ECE0] after:h-px after:flex-1 after:bg-[#F1ECE0] dark:text-text2-dark dark:before:bg-white/10 dark:after:bg-white/10"
+                  className="my-[10px] flex items-center gap-[10px] text-[11px] uppercase tracking-wide text-text2 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line dark:text-text2-dark dark:before:bg-white/10 dark:after:bg-white/10"
                 >
                   or
                 </div>
@@ -551,7 +551,7 @@ export default function AgentDrawer({
                   </p>
                 </div>
               </section>
-              <section aria-label="Reply" className="border-t border-[#F1ECE0] pt-[18px] dark:border-white/10">
+              <section aria-label="Reply" className="border-t border-line pt-[18px] dark:border-white/10">
                 <p id={`${id}-hint`} className="mb-space-3 text-[13px] leading-relaxed text-text2 dark:text-text2-dark">
                   Decided? Send your decision and the agent carries on with it. Want to see or change something first?
                   Ask for it: the agent does that, then waits for you again. Cmd+Enter (Ctrl+Enter) sends your decision.
@@ -560,7 +560,7 @@ export default function AgentDrawer({
                   htmlFor={`${id}-answer`}
                   className="mb-[6px] flex items-center gap-[6px] text-[12px] font-semibold text-text2 dark:text-text2-dark"
                 >
-                  <span aria-hidden className="font-bold text-accent">
+                  <span aria-hidden className="font-bold text-accent-ink">
                     &gt;
                   </span>
                   Your answer
@@ -601,12 +601,12 @@ export default function AgentDrawer({
                   aria-disabled={pending !== null}
                   onMouseDown={keepFieldFocus}
                   onClick={() => decide("reply")}
-                  className={`mt-[10px] w-full rounded-[12px] border border-accent bg-surface px-[18px] py-[10px] text-[13.5px] font-semibold text-text1 hover:bg-bg aria-disabled:opacity-60 dark:bg-surface-dark dark:text-text1-dark ${FOCUS_RING}`}
+                  className={`mt-[10px] w-full rounded-[12px] border border-accent-edge bg-surface px-[18px] py-[10px] text-[13.5px] font-semibold text-text1 hover:bg-bg aria-disabled:opacity-60 dark:bg-surface-dark dark:text-text1-dark ${FOCUS_RING}`}
                 >
                   {pending === "reply" ? "Asking…" : "Ask for this first, I haven't decided"}
                 </button>
                 {errorLine}
-                <div className="mt-[18px] flex items-center justify-between gap-space-3 border-t border-[#F1ECE0] pt-space-4 dark:border-white/10">
+                <div className="mt-[18px] flex items-center justify-between gap-space-3 border-t border-line pt-space-4 dark:border-white/10">
                   <span className="text-[12px] leading-normal text-text2 dark:text-text2-dark">
                     Not ready to answer? You can stop the agent instead.
                   </span>
@@ -615,7 +615,7 @@ export default function AgentDrawer({
                     aria-label={`${pending === "stop" ? "Stopping" : "Stop"} ${agent.agent_id}`}
                     aria-disabled={pending !== null}
                     onClick={() => decide("stop")}
-                    className={`flex-shrink-0 rounded-[12px] border border-[#E4E1D8] bg-surface px-space-4 py-[9px] text-[13.5px] font-semibold text-text2 hover:bg-bg hover:text-text1 aria-disabled:opacity-60 dark:border-white/15 dark:bg-surface-dark dark:text-text2-dark ${FOCUS_RING}`}
+                    className={`flex-shrink-0 rounded-[12px] border border-line bg-surface px-space-4 py-[9px] text-[13.5px] font-semibold text-text2 hover:bg-bg hover:text-text1 aria-disabled:opacity-60 dark:border-white/15 dark:bg-surface-dark dark:text-text2-dark ${FOCUS_RING}`}
                   >
                     {pending === "stop" ? "Stopping…" : "Stop"}
                   </button>
@@ -660,7 +660,7 @@ export default function AgentDrawer({
                       {agent.setup.website_url && (
                         <li>
                           Website:{" "}
-                          <a href={agent.setup.website_url} target="_blank" rel="noopener noreferrer" className={`break-all text-accent underline ${FOCUS_RING}`}>
+                          <a href={agent.setup.website_url} target="_blank" rel="noopener noreferrer" className={`break-all text-accent-ink underline ${FOCUS_RING}`}>
                             {agent.setup.website_url}
                           </a>
                         </li>
@@ -668,7 +668,7 @@ export default function AgentDrawer({
                       {agent.setup.repo_url && (
                         <li>
                           Repository:{" "}
-                          <a href={agent.setup.repo_url} target="_blank" rel="noopener noreferrer" className={`break-all text-accent underline ${FOCUS_RING}`}>
+                          <a href={agent.setup.repo_url} target="_blank" rel="noopener noreferrer" className={`break-all text-accent-ink underline ${FOCUS_RING}`}>
                             {agent.setup.repo_url}
                           </a>
                         </li>
@@ -680,7 +680,7 @@ export default function AgentDrawer({
                       {agent.setup.kind === "token" && safeLink(agent.setup.docs_url) && (
                         <li>
                           Where to create it:{" "}
-                          <a href={safeLink(agent.setup.docs_url) ?? undefined} target="_blank" rel="noopener noreferrer" className={`break-all text-accent underline ${FOCUS_RING}`}>
+                          <a href={safeLink(agent.setup.docs_url) ?? undefined} target="_blank" rel="noopener noreferrer" className={`break-all text-accent-ink underline ${FOCUS_RING}`}>
                             {agent.setup.docs_url}
                           </a>
                         </li>
@@ -688,7 +688,7 @@ export default function AgentDrawer({
                       {safeLink(agent.setup.signup_url) && agent.setup.signup_url !== agent.setup.docs_url && (
                         <li data-testid="setup-signup">
                           No account? Sign up at{" "}
-                          <a href={safeLink(agent.setup.signup_url) ?? undefined} target="_blank" rel="noopener noreferrer" className={`break-all text-accent underline ${FOCUS_RING}`}>
+                          <a href={safeLink(agent.setup.signup_url) ?? undefined} target="_blank" rel="noopener noreferrer" className={`break-all text-accent-ink underline ${FOCUS_RING}`}>
                             {agent.setup.signup_url}
                           </a>
                         </li>
@@ -713,7 +713,7 @@ export default function AgentDrawer({
                               () => setCopied(false)
                             );
                           }}
-                          className={`flex-shrink-0 rounded-[10px] border border-[#E4E1D8] bg-surface px-space-3 py-[6px] text-[12.5px] font-semibold text-text1 hover:bg-bg dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark ${FOCUS_RING}`}
+                          className={`flex-shrink-0 rounded-[10px] border border-line bg-surface px-space-3 py-[6px] text-[12.5px] font-semibold text-text1 hover:bg-bg dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark ${FOCUS_RING}`}
                         >
                           {copied ? "Copied" : "Copy"}
                         </button>
@@ -728,7 +728,7 @@ export default function AgentDrawer({
                           href={safeLink(agent.setup.sign_in_url) ?? undefined}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className={`inline-block rounded-[12px] bg-accent px-[18px] py-[11px] text-[13.5px] font-semibold text-white ${FOCUS_RING}`}
+                          className={`inline-block rounded-[12px] bg-accent px-[18px] py-[11px] text-[13.5px] font-semibold text-on-accent ${FOCUS_RING}`}
                         >
                           Sign in to {agent.setup.title || agent.setup.server}
                         </a>
@@ -746,7 +746,7 @@ export default function AgentDrawer({
                   )}
                 </div>
               </section>
-              <section aria-label="Credentials" className="border-t border-[#F1ECE0] pt-[18px] dark:border-white/10">
+              <section aria-label="Credentials" className="border-t border-line pt-[18px] dark:border-white/10">
                 {agent.setup.needs.length > 0 && (
                 <form
                   onSubmit={(event) => {
@@ -796,12 +796,12 @@ export default function AgentDrawer({
                   type="button"
                   aria-disabled={pending !== null}
                   onClick={() => decide("skip")}
-                  className={`mt-[10px] w-full rounded-[12px] border border-[#E4E1D8] bg-surface px-[18px] py-[11px] text-[13.5px] font-semibold text-text1 hover:bg-bg aria-disabled:opacity-60 dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark ${FOCUS_RING}`}
+                  className={`mt-[10px] w-full rounded-[12px] border border-line bg-surface px-[18px] py-[11px] text-[13.5px] font-semibold text-text1 hover:bg-bg aria-disabled:opacity-60 dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark ${FOCUS_RING}`}
                 >
                   {pending === "skip" ? "Continuing…" : "Continue without this server"}
                 </button>
                 {errorLine}
-                <div className="mt-[18px] flex items-center justify-between gap-space-3 border-t border-[#F1ECE0] pt-space-4 dark:border-white/10">
+                <div className="mt-[18px] flex items-center justify-between gap-space-3 border-t border-line pt-space-4 dark:border-white/10">
                   <span className="text-[12px] leading-normal text-text2 dark:text-text2-dark">
                     Don&apos;t want to go on? You can stop the agent instead.
                   </span>
@@ -810,7 +810,7 @@ export default function AgentDrawer({
                     aria-label={`${pending === "stop" ? "Stopping" : "Stop"} ${agent.agent_id}`}
                     aria-disabled={pending !== null}
                     onClick={() => decide("stop")}
-                    className={`flex-shrink-0 rounded-[12px] border border-[#E4E1D8] bg-surface px-space-4 py-[9px] text-[13.5px] font-semibold text-text2 hover:bg-bg hover:text-text1 aria-disabled:opacity-60 dark:border-white/15 dark:bg-surface-dark dark:text-text2-dark ${FOCUS_RING}`}
+                    className={`flex-shrink-0 rounded-[12px] border border-line bg-surface px-space-4 py-[9px] text-[13.5px] font-semibold text-text2 hover:bg-bg hover:text-text1 aria-disabled:opacity-60 dark:border-white/15 dark:bg-surface-dark dark:text-text2-dark ${FOCUS_RING}`}
                   >
                     {pending === "stop" ? "Stopping…" : "Stop"}
                   </button>

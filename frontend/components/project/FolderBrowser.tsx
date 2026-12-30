@@ -15,7 +15,7 @@ interface FolderBrowserProps {
 }
 
 const BUTTON =
-  "rounded-sm border border-black/10 bg-surface px-space-3 py-space-1 text-small font-semibold text-text1 hover:bg-bg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:opacity-50 dark:border-white/10 dark:bg-surface-dark dark:text-text1-dark dark:hover:bg-bg-dark";
+  "rounded-sm border border-black/10 bg-surface px-space-3 py-space-1 text-small font-semibold text-text1 hover:bg-bg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 disabled:opacity-50 dark:border-white/10 dark:bg-surface-dark dark:text-text1-dark dark:hover:bg-bg-dark";
 
 /**
  * A folder browser served by the backend (Story 1.5a): folders only, never
@@ -104,7 +104,7 @@ export default function FolderBrowser({ startPath, pickLabel, onPick, onCancel }
               <button
                 type="button"
                 onClick={() => go(entry.path)}
-                className="w-full truncate rounded-sm px-space-2 py-space-1 text-left text-small text-text1 hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent dark:text-text1-dark dark:hover:bg-surface-dark"
+                className="w-full truncate rounded-sm px-space-2 py-space-1 text-left text-small text-text1 hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge dark:text-text1-dark dark:hover:bg-surface-dark"
               >
                 {entry.name}
               </button>
@@ -122,7 +122,7 @@ export default function FolderBrowser({ startPath, pickLabel, onPick, onCancel }
           type="button"
           disabled={!listing}
           onClick={() => listing && onPick(listing.path)}
-          className="rounded-sm bg-accent px-space-3 py-space-1 text-small font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:opacity-50"
+          className="rounded-sm bg-accent px-space-3 py-space-1 text-small font-semibold text-on-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 disabled:opacity-50"
         >
           {pickLabel}
         </button>

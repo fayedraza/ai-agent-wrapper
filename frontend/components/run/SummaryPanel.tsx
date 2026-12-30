@@ -13,7 +13,7 @@ import { STATUS_STYLES } from "./StatusChip";
 import { cancelledOf, longestPathSeconds, NONE_YET, runEndOf } from "./telemetry";
 
 const FOCUS =
-  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2";
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2";
 const CELL = "border-t border-black/10 px-space-2 py-space-2 text-left align-top dark:border-white/10";
 
 const CHANGE_LABELS: Record<FileChange["operation"], Record<FileChange["now"], string>> = {
