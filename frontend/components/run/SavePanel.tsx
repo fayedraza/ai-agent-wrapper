@@ -89,7 +89,7 @@ export default function SavePanel({ runId, startOpen = false }: { runId: string;
             ref={savedRef}
             tabIndex={-1}
             role="status"
-            className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2"
+            className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2"
           >
             Saved to <span className="break-all font-mono">{savedTo}</span>. Look the files over, then commit them to
             share the run.
@@ -104,7 +104,7 @@ export default function SavePanel({ runId, startOpen = false }: { runId: string;
                   <span className="break-all font-mono">{preview.folder}</span>
                 </p>
                 <details className="mt-space-2">
-                  <summary className="cursor-pointer font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2">
+                  <summary className="cursor-pointer font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2">
                     {preview.files.length} files, {formatBytes(preview.files.reduce((sum, f) => sum + f.bytes, 0))}
                   </summary>
                   <ul className="mt-space-1">
@@ -140,7 +140,7 @@ export default function SavePanel({ runId, startOpen = false }: { runId: string;
                         type="checkbox"
                         checked={hideSecrets}
                         onChange={(event) => setHideSecrets(event.target.checked)}
-                        className="mt-[2px] h-[16px] w-[16px] flex-shrink-0 accent-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2"
+                        className="mt-[2px] h-[16px] w-[16px] flex-shrink-0 accent-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2"
                       />
                       <span>Hide these in the saved files. The run itself isn&apos;t changed.</span>
                     </label>

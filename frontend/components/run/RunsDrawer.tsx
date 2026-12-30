@@ -105,7 +105,7 @@ export default function RunsDrawer({ onClose, currentRunId, onOpenRun }: RunsDra
             type="button"
             aria-label="Close runs"
             onClick={onClose}
-            className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center rounded-sm border border-black/10 bg-bg text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text2-dark"
+            className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center rounded-sm border border-black/10 bg-bg text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text2-dark"
           >
             &times;
           </button>
@@ -124,7 +124,7 @@ export default function RunsDrawer({ onClose, currentRunId, onOpenRun }: RunsDra
                   setError(null);
                   setAttempt((n) => n + 1);
                 }}
-                className="rounded-sm border border-black/15 bg-surface px-space-3 py-space-1 font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark"
+                className="rounded-sm border border-black/15 bg-surface px-space-3 py-space-1 font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark"
               >
                 Try again
               </button>
@@ -143,7 +143,7 @@ export default function RunsDrawer({ onClose, currentRunId, onOpenRun }: RunsDra
                         openedRunRef.current = run.run_id !== currentRunId;
                         onOpenRun(run.run_id);
                       }}
-                      className="block rounded-md border border-black/10 px-space-4 py-space-3 hover:bg-bg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 dark:border-white/10 dark:hover:bg-bg-dark"
+                      className="block rounded-md border border-black/10 px-space-4 py-space-3 hover:bg-bg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/10 dark:hover:bg-bg-dark"
                     >
                       <span className="flex items-start justify-between gap-space-3">
                         <span className="line-clamp-2 min-w-0 break-words font-semibold text-text1 dark:text-text1-dark">

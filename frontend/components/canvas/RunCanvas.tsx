@@ -74,7 +74,7 @@ function AgentCard({ data: { agent, revoked }, selected }: NodeProps<AgentNode>)
         agent.status === null
           ? "border-dashed border-[#D9D2C0] dark:border-white/25"
           : "border-line shadow-[0_2px_8px_rgba(0,0,0,.05)] dark:border-white/10"
-      } ${selected ? "ring-2 ring-accent-ink" : ""}`}
+      } ${selected ? "ring-2 ring-accent-edge" : ""}`}
     >
       <Handle type="target" position={Position.Top} isConnectable={false} className="!opacity-0" />
       <span aria-hidden className={`mb-[6px] h-[4px] w-[34px] flex-shrink-0 rounded-full ${STATUS_STYLES[status].rail}`} />

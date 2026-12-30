@@ -213,7 +213,7 @@ export default function ProjectChooser({ onChosen, problem, suggestion, allowFil
                   disabled={project.missing || busy}
                   onClick={() => void open(project.path)}
                   title={project.path}
-                  className="flex w-full items-baseline gap-space-2 rounded-sm px-space-2 py-space-1 text-left hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink disabled:cursor-not-allowed disabled:opacity-60 dark:hover:bg-surface-dark"
+                  className="flex w-full items-baseline gap-space-2 rounded-sm px-space-2 py-space-1 text-left hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge disabled:cursor-not-allowed disabled:opacity-60 dark:hover:bg-surface-dark"
                 >
                   <span className="text-small font-semibold text-text1 dark:text-text1-dark">{project.name}</span>
                   <span className="min-w-0 flex-1 truncate font-mono text-small text-text2 dark:text-text2-dark">

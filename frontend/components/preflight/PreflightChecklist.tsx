@@ -141,7 +141,7 @@ function CustomServers({ servers }: { servers: CustomServer[] }) {
             )}
             {server.without_official.length > 0 && (
               <details className="mt-space-1 rounded-md border border-black/10 dark:border-white/10">
-                <summary className="cursor-pointer rounded-sm px-space-2 py-space-1 font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 dark:text-text1-dark">
+                <summary className="cursor-pointer rounded-sm px-space-2 py-space-1 font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:text-text1-dark">
                   {server.without_official.length === 1
                     ? "1 other service does this"
                     : `${server.without_official.length} other services do this`}
@@ -230,7 +230,7 @@ function FoundServerDetails({
             href={item.signup_url ?? undefined}
             target="_blank"
             rel="noopener noreferrer"
-            className="break-all text-accent-ink underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2"
+            className="break-all text-accent-ink underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2"
           >
             {item.signup_url}
           </a>
@@ -244,7 +244,7 @@ function FoundServerDetails({
             href={item.repo_url}
             target="_blank"
             rel="noopener noreferrer"
-            className="break-all font-mono text-[12px] text-accent-ink underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2"
+            className="break-all font-mono text-[12px] text-accent-ink underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2"
           >
             {item.repo_url}
           </a>
@@ -314,7 +314,7 @@ function FoundServerDetails({
                     type="checkbox"
                     checked={chosen?.has(tool.name) ?? true}
                     onChange={(event) => onToggleTool(tool.name, event.target.checked)}
-                    className="h-[15px] w-[15px] cursor-pointer accent-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2"
+                    className="h-[15px] w-[15px] cursor-pointer accent-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2"
                   />
                   <span className="font-mono text-[12px] text-text1 dark:text-text1-dark">{tool.name}</span>
                 </label>
@@ -385,7 +385,7 @@ function CustomServerDetails({
             href={item.signup_url ?? undefined}
             target="_blank"
             rel="noopener noreferrer"
-            className="break-all text-accent-ink underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2"
+            className="break-all text-accent-ink underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2"
           >
             {item.signup_url}
           </a>
@@ -403,7 +403,7 @@ function CustomServerDetails({
           aria-expanded={spec?.phase === "done"}
           aria-controls={specId}
           onClick={onViewSpec}
-          className="rounded-md border border-black/15 bg-surface px-space-3 py-[3px] text-label font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark"
+          className="rounded-md border border-black/15 bg-surface px-space-3 py-[3px] text-label font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark"
         >
           {spec?.phase === "done" ? "Hide spec" : "View spec"}
         </button>
@@ -478,7 +478,7 @@ function ServerTools({ item }: { item: PreflightItem }) {
   }
   return (
     <details className="pb-space-2 pl-[38px] text-label text-text2 dark:text-text2-dark">
-      <summary className="cursor-pointer rounded-sm font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 dark:text-text1-dark">
+      <summary className="cursor-pointer rounded-sm font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:text-text1-dark">
         {tools.length} tool{tools.length === 1 ? "" : "s"}
         {changing > 0 ? `, ${changing} can make changes` : ", all read-only"}
         {incomplete}
@@ -831,7 +831,7 @@ export default function PreflightChecklist({
             checked={checked}
             onChange={(event) => toggle(item, event.target.checked)}
             disabled={(foundOnline && cantTick(item)) || (custom && item.blocked_by_policy === true)}
-            className="mt-[2px] h-[18px] w-[18px] flex-shrink-0 cursor-pointer rounded-sm accent-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2"
+            className="mt-[2px] h-[18px] w-[18px] flex-shrink-0 cursor-pointer rounded-sm accent-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2"
           />
           <span className="min-w-0 flex-1">
             <span className="flex flex-wrap items-center gap-space-2">
@@ -856,7 +856,7 @@ export default function PreflightChecklist({
               {foundOnline && item.recommended && (
                 <span
                   data-testid="found-server-recommended"
-                  className="rounded-full border border-accent-ink px-space-2 py-[1px] text-[11px] font-semibold text-text1 dark:text-text1-dark"
+                  className="rounded-full border border-accent-edge px-space-2 py-[1px] text-[11px] font-semibold text-text1 dark:text-text1-dark"
                 >
                   Recommended
                 </span>
@@ -918,7 +918,7 @@ export default function PreflightChecklist({
             open={leadUnusable && alternatives.length > 0}
             className="mb-space-2 ml-[38px] rounded-md border border-black/10 dark:border-white/10"
           >
-            <summary className="cursor-pointer rounded-sm px-space-2 py-space-1 text-label font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 dark:text-text1-dark">
+            <summary className="cursor-pointer rounded-sm px-space-2 py-space-1 text-label font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:text-text1-dark">
               {alternativesLine(item, otherCount, leadUnusable && alternatives.length > 0)}
             </summary>
             <div className="flex flex-col gap-[2px]">
@@ -967,7 +967,7 @@ export default function PreflightChecklist({
               aria-label="Close access review"
               onClick={requestClose}
               aria-disabled={submitting}
-              className="flex h-[30px] aria-disabled:opacity-50 w-[30px] flex-shrink-0 items-center justify-center rounded-sm border border-black/10 bg-bg text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text2-dark"
+              className="flex h-[30px] aria-disabled:opacity-50 w-[30px] flex-shrink-0 items-center justify-center rounded-sm border border-black/10 bg-bg text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text2-dark"
             >
               &times;
             </button>
@@ -987,7 +987,7 @@ export default function PreflightChecklist({
               <button
                 type="button"
                 onClick={handleRetry}
-                className="rounded-md border border-black/15 bg-surface px-space-3 py-space-1 text-small font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark"
+                className="rounded-md border border-black/15 bg-surface px-space-3 py-space-1 text-small font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark"
               >
                 Try again
               </button>
@@ -1076,7 +1076,7 @@ export default function PreflightChecklist({
                 setApproved(new Set());
               }}
               disabled={checklistState.phase !== "loaded" || submitting}
-              className="rounded-md border border-black/15 bg-surface px-space-4 py-space-2 text-small font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 disabled:opacity-50 dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark"
+              className="rounded-md border border-black/15 bg-surface px-space-4 py-space-2 text-small font-semibold text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 disabled:opacity-50 dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark"
             >
               Reject all
             </button>
@@ -1084,7 +1084,7 @@ export default function PreflightChecklist({
               type="button"
               onClick={() => void handleApprove()}
               disabled={checklistState.phase !== "loaded" || submitting || listingNow}
-              className="rounded-md bg-accent px-space-4 py-space-2 text-small font-semibold text-on-accent shadow-[0_2px_8px_rgba(var(--theme-glow),.28)] transition-transform active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 disabled:opacity-50"
+              className="rounded-md bg-accent px-space-4 py-space-2 text-small font-semibold text-on-accent shadow-[0_2px_8px_rgba(var(--theme-glow),.28)] transition-transform active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 disabled:opacity-50"
             >
               {submitting ? "Starting…" : listingNow ? "Listing tools…" : "Approve & Run"}
             </button>

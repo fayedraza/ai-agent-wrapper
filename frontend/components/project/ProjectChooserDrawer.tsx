@@ -103,7 +103,7 @@ export function ProjectDrawer({ label, closeLabel, onClose, children }: ProjectD
             type="button"
             aria-label={closeLabel}
             onClick={onClose}
-            className="flex h-[30px] w-[30px] items-center justify-center rounded-sm border border-black/10 bg-bg text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text2-dark"
+            className="flex h-[30px] w-[30px] items-center justify-center rounded-sm border border-black/10 bg-bg text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text2-dark"
           >
             &times;
           </button>

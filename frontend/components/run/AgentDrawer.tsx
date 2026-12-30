@@ -70,9 +70,9 @@ const SECTION_LABEL = "mb-space-2 text-[11px] font-bold uppercase tracking-wide 
 const STAT_CARD =
   "flex-1 rounded-[14px] border border-line bg-bg px-[14px] py-[10px] dark:border-white/10 dark:bg-bg-dark";
 
-const FOCUS_RING = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2";
+const FOCUS_RING = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2";
 
-const FIELD = `w-full resize-none rounded-[14px] border-[1.5px] border-[#DDD6C4] bg-surface px-[14px] py-space-3 text-[13.5px] text-text1 placeholder:text-[#9C96A8] focus-visible:border-accent-ink dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark ${FOCUS_RING}`;
+const FIELD = `w-full resize-none rounded-[14px] border-[1.5px] border-[#DDD6C4] bg-surface px-[14px] py-space-3 text-[13.5px] text-text1 placeholder:text-[#9C96A8] focus-visible:border-accent-edge dark:border-white/15 dark:bg-surface-dark dark:text-text1-dark ${FOCUS_RING}`;
 
 const MAIN_BUTTON = `w-full rounded-[12px] bg-accent px-[18px] py-[11px] text-[13.5px] font-semibold text-on-accent shadow-[0_2px_8px_rgba(var(--theme-glow),.28)] aria-disabled:opacity-60 ${FOCUS_RING}`;
 
@@ -601,7 +601,7 @@ export default function AgentDrawer({
                   aria-disabled={pending !== null}
                   onMouseDown={keepFieldFocus}
                   onClick={() => decide("reply")}
-                  className={`mt-[10px] w-full rounded-[12px] border border-accent-ink bg-surface px-[18px] py-[10px] text-[13.5px] font-semibold text-text1 hover:bg-bg aria-disabled:opacity-60 dark:bg-surface-dark dark:text-text1-dark ${FOCUS_RING}`}
+                  className={`mt-[10px] w-full rounded-[12px] border border-accent-edge bg-surface px-[18px] py-[10px] text-[13.5px] font-semibold text-text1 hover:bg-bg aria-disabled:opacity-60 dark:bg-surface-dark dark:text-text1-dark ${FOCUS_RING}`}
                 >
                   {pending === "reply" ? "Asking…" : "Ask for this first, I haven't decided"}
                 </button>

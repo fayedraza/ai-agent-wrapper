@@ -89,7 +89,7 @@ function SettingSwitch({
           aria-describedby={`${id}-hint`}
           aria-disabled={on === null || disabled}
           onClick={onToggle}
-          className={`relative mt-[2px] h-[24px] w-[42px] flex-shrink-0 rounded-full transition-colors aria-disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 ${
+          className={`relative mt-[2px] h-[24px] w-[42px] flex-shrink-0 rounded-full transition-colors aria-disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 ${
             on ? "bg-accent" : "bg-black/20 dark:bg-white/20"
           }`}
         >
@@ -408,7 +408,7 @@ export default function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
               type="button"
               aria-label="Close settings"
               onClick={handleClose}
-              className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center rounded-sm border border-black/10 bg-bg text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text2-dark"
+              className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center rounded-sm border border-black/10 bg-bg text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text2-dark"
             >
               &times;
             </button>
@@ -432,14 +432,14 @@ export default function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
             onChange={(event) => setRequestText(event.target.value)}
             rows={3}
             placeholder="e.g. always use pytest, never commit .env files"
-            className="w-full rounded-md border-[1.5px] border-black/10 bg-bg px-space-3 py-space-3 font-sans text-small text-text1 focus-visible:border-accent-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text1-dark"
+            className="w-full rounded-md border-[1.5px] border-black/10 bg-bg px-space-3 py-space-3 font-sans text-small text-text1 focus-visible:border-accent-edge focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text1-dark"
           />
 
           <button
             type="button"
             onClick={handleSubmit}
             disabled={requestState.phase === "loading" || !requestText.trim()}
-            className="mt-space-3 rounded-sm bg-accent px-space-4 py-space-2 text-small font-semibold text-on-accent shadow-[0_2px_8px_rgba(var(--theme-glow),.28)] transition-transform active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 disabled:opacity-50"
+            className="mt-space-3 rounded-sm bg-accent px-space-4 py-space-2 text-small font-semibold text-on-accent shadow-[0_2px_8px_rgba(var(--theme-glow),.28)] transition-transform active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 disabled:opacity-50"
           >
             {requestState.phase === "loading" ? "Thinking…" : "Submit request"}
           </button>

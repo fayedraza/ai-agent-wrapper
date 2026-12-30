@@ -28,8 +28,10 @@ export default {
         // Filled buttons, and the text on them.
         accent: "var(--theme-accent)",
         "on-accent": "var(--theme-on-accent)",
-        // The accent as text, outline or border: dark enough to read.
+        // The accent as text: dark enough to read.
         "accent-ink": "var(--theme-accent-ink)",
+        // The accent as an outline or border.
+        "accent-edge": "var(--theme-accent-edge)",
         // Status colours mean something, so no theme changes them.
         text1: "#1A1A2E",
         text2: "#6B6B7D",

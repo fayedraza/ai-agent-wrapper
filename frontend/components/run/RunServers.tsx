@@ -7,7 +7,7 @@ import { revokedKeys, serverKey, serverLabel, serversInUse, sharesName, type Ser
 import { SECONDARY_BUTTON } from "./buttons";
 
 const REVOKE_BUTTON =
-  "rounded-sm border border-status-failed/40 bg-surface px-space-3 py-[3px] text-label font-semibold text-[#B03A2E] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 aria-disabled:opacity-60 dark:border-status-failed-dark/50 dark:bg-bg-dark dark:text-status-failed-dark";
+  "rounded-sm border border-status-failed/40 bg-surface px-space-3 py-[3px] text-label font-semibold text-[#B03A2E] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 aria-disabled:opacity-60 dark:border-status-failed-dark/50 dark:bg-bg-dark dark:text-status-failed-dark";
 
 /** Story 4.2: a server's name, crossed out once revoked, with its origin
  * and, if revoked, the word "revoked" (never the strike alone). */
@@ -167,7 +167,7 @@ function ServerRow({
         ref={noteRef}
         tabIndex={-1}
         aria-live="polite"
-        className="text-label text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink dark:text-text2-dark"
+        className="text-label text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge dark:text-text2-dark"
       >
         {note}
       </p>

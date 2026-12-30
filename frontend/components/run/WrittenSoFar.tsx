@@ -44,7 +44,7 @@ export default function WrittenSoFar({ runId, agentId, version }: { runId: strin
           role="group"
           aria-label={`Written so far by ${agentId}`}
           tabIndex={0}
-          className="mt-space-2 max-h-[420px] overflow-y-auto rounded-sm border border-black/10 p-space-3 text-small text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink dark:border-white/10 dark:text-text1-dark"
+          className="mt-space-2 max-h-[420px] overflow-y-auto rounded-sm border border-black/10 p-space-3 text-small text-text1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge dark:border-white/10 dark:text-text1-dark"
         >
           {error ? (
             <p role="alert" className="text-status-failed dark:text-status-failed-dark">

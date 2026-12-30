@@ -48,9 +48,29 @@ test.describe('Color theme', () => {
     await expect((await openPicker(page)).getByRole('radio', { name: 'White and gold' })).toBeChecked();
   });
 
+  test('[P0] white even on a computer in dark mode, until dark or matching it is chosen', async ({ page }) => {
+    const body = page.locator('body');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.goto('/');
+    await expect(body).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await openPicker(page);
+    const modes = page.getByRole('group', { name: 'Light or dark' });
+    await expect(modes.getByRole('radio', { name: 'Light' })).toBeChecked();
+
+    await modes.getByRole('radio', { name: 'Match my computer' }).check();
+    await expect(body).toHaveCSS('background-color', 'rgb(23, 23, 26)');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect(body).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+
+    await modes.getByRole('radio', { name: 'Dark' }).check();
+    await expect(body).toHaveCSS('background-color', 'rgb(23, 23, 26)');
+    await page.reload();
+    await expect(body).toHaveCSS('background-color', 'rgb(23, 23, 26)');
+  });
+
   for (const scheme of ['light', 'dark'] as const) {
     test(`[P0] every theme can be read, ${scheme}`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme: scheme });
+      await page.addInitScript((mode) => localStorage.setItem('claude-wrapper-mode', mode), scheme);
       await page.goto('/');
       const [bg, surface] = scheme === 'light' ? ['bg', 'surface'] : ['bg-dark', 'surface-dark'];
       const grey = scheme === 'light' ? '#6b6b7d' : '#b0a8c9';
@@ -58,6 +78,7 @@ test.describe('Color theme', () => {
         await root(page).evaluate((el, theme) => { el.dataset.theme = theme; }, id);
         for (const back of [await colour(page, bg), await colour(page, surface)]) {
           expect(contrast(await colour(page, 'accent-ink'), back), `${id} accent text on ${back}`).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(await colour(page, 'accent-edge'), back), `${id} outline on ${back}`).toBeGreaterThanOrEqual(3);
           expect(contrast(grey, back), `${id} grey text on ${back}`).toBeGreaterThanOrEqual(4.5);
         }
         expect(contrast(await colour(page, 'on-accent'), await colour(page, 'accent')), `${id} button`).toBeGreaterThanOrEqual(4.5);

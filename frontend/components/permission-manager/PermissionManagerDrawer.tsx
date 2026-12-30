@@ -284,7 +284,7 @@ export default function PermissionManagerDrawer({ open, onClose }: PermissionMan
               type="button"
               aria-label="Close permissions"
               onClick={onClose}
-              className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center rounded-sm border border-black/10 bg-bg text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text2-dark"
+              className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center rounded-sm border border-black/10 bg-bg text-text2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text2-dark"
             >
               &times;
             </button>
@@ -305,7 +305,7 @@ export default function PermissionManagerDrawer({ open, onClose }: PermissionMan
               value={kind}
               onChange={(event) => setKind(event.target.value as PermissionGrantKind)}
               aria-label="Grant kind"
-              className="rounded-md border-[1.5px] border-black/10 bg-bg px-space-3 py-space-2 text-small text-text1 focus-visible:border-accent-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text1-dark"
+              className="rounded-md border-[1.5px] border-black/10 bg-bg px-space-3 py-space-2 text-small text-text1 focus-visible:border-accent-edge focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text1-dark"
             >
               <option value="file">File</option>
               <option value="mcp">MCP server</option>
@@ -318,7 +318,7 @@ export default function PermissionManagerDrawer({ open, onClose }: PermissionMan
               }}
               placeholder={kind === "file" ? "e.g. src/config/secrets.json" : "e.g. filesystem-mcp"}
               aria-label="Grant target"
-              className="min-w-0 flex-1 rounded-md border-[1.5px] border-black/10 bg-bg px-space-3 py-space-2 text-small text-text1 focus-visible:border-accent-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text1-dark"
+              className="min-w-0 flex-1 rounded-md border-[1.5px] border-black/10 bg-bg px-space-3 py-space-2 text-small text-text1 focus-visible:border-accent-edge focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text1-dark"
             />
           </div>
 
@@ -327,7 +327,7 @@ export default function PermissionManagerDrawer({ open, onClose }: PermissionMan
               value={scope}
               onChange={(event) => setScope(event.target.value as GrantScope)}
               aria-label="Save to"
-              className="rounded-md border-[1.5px] border-black/10 bg-bg px-space-3 py-space-2 text-small text-text1 focus-visible:border-accent-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text1-dark"
+              className="rounded-md border-[1.5px] border-black/10 bg-bg px-space-3 py-space-2 text-small text-text1 focus-visible:border-accent-edge focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text1-dark"
             >
               <option value="local">Personal (not shared)</option>
               <option value="team">Team (shared)</option>
@@ -343,7 +343,7 @@ export default function PermissionManagerDrawer({ open, onClose }: PermissionMan
             type="button"
             onClick={handleAddGrant}
             disabled={submitting || !target.trim()}
-            className="mt-space-3 rounded-sm bg-accent px-space-4 py-space-2 text-small font-semibold text-on-accent shadow-[0_2px_8px_rgba(var(--theme-glow),.28)] transition-transform active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-ink focus-visible:outline-offset-2 disabled:opacity-50"
+            className="mt-space-3 rounded-sm bg-accent px-space-4 py-space-2 text-small font-semibold text-on-accent shadow-[0_2px_8px_rgba(var(--theme-glow),.28)] transition-transform active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 disabled:opacity-50"
           >
             {submitting ? "Adding…" : "Add grant"}
           </button>

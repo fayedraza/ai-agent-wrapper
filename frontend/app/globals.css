@@ -2,7 +2,11 @@
 @import "./themes.css";
 @config "../tailwind.config.ts";
 
+/* Dark is chosen in Settings (`lib/theme.ts`), not taken from the computer. */
+@custom-variant dark (&:where([data-mode="dark"], [data-mode="dark"] *));
+
 :root {
+  color-scheme: light;
   --background: var(--theme-bg);
   --foreground: #1a1a2e; /* DESIGN.md `text1` */
 }
@@ -12,11 +16,10 @@
   --color-foreground: var(--foreground);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: var(--theme-bg-dark);
-    --foreground: #f5f0ff; /* DESIGN.md `text1-dark` */
-  }
+[data-mode="dark"] {
+  color-scheme: dark;
+  --background: var(--theme-bg-dark);
+  --foreground: #f5f0ff; /* DESIGN.md `text1-dark` */
 }
 
 body {
@@ -44,23 +47,21 @@ body {
 }
 
 .run-canvas .react-flow__node:focus-visible {
-  outline: 2px solid var(--theme-accent-ink);
+  outline: 2px solid var(--theme-accent-edge);
   outline-offset: 4px;
   border-radius: 18px;
 }
 
-@media (prefers-color-scheme: dark) {
-  .run-canvas {
-    --canvas-line: #77718c;
-    --canvas-active: #5cb8ec;
-    --canvas-dots: color-mix(in srgb, var(--theme-surface-dark), white 12%);
-    --xy-controls-button-background-color: var(--theme-surface-dark);
-    --xy-controls-button-background-color-hover: color-mix(in srgb, var(--theme-surface-dark), white 12%);
-    --xy-controls-button-color: #f5f0ff;
-    --xy-controls-button-color-hover: #f5f0ff;
-    --xy-controls-button-border-color: color-mix(in srgb, var(--theme-surface-dark), white 12%);
-    --xy-attribution-background-color: transparent;
-  }
+[data-mode="dark"] .run-canvas {
+  --canvas-line: #77718c;
+  --canvas-active: #5cb8ec;
+  --canvas-dots: color-mix(in srgb, var(--theme-surface-dark), white 12%);
+  --xy-controls-button-background-color: var(--theme-surface-dark);
+  --xy-controls-button-background-color-hover: color-mix(in srgb, var(--theme-surface-dark), white 12%);
+  --xy-controls-button-color: #f5f0ff;
+  --xy-controls-button-color-hover: #f5f0ff;
+  --xy-controls-button-border-color: color-mix(in srgb, var(--theme-surface-dark), white 12%);
+  --xy-attribution-background-color: transparent;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -73,7 +74,7 @@ body {
    route in the accent colour, what is still ahead dashed grey, plain lines
    between neighbours. */
 .context-graph {
-  --cg-route: var(--theme-accent-ink);
+  --cg-route: var(--theme-accent-edge);
   --cg-upcoming: #9b9baa;
   --cg-link: #c9bfa8;
   --cg-dots: var(--theme-line);
@@ -113,18 +114,16 @@ body {
   }
 }
 
-@media (prefers-color-scheme: dark) {
-  .context-graph {
-    --cg-upcoming: #8b84a8;
-    --cg-link: #4a4466;
-    --cg-dots: color-mix(in srgb, var(--theme-surface-dark), white 12%);
-    --xy-controls-button-background-color: var(--theme-surface-dark);
-    --xy-controls-button-background-color-hover: color-mix(in srgb, var(--theme-surface-dark), white 12%);
-    --xy-controls-button-color: #f5f0ff;
-    --xy-controls-button-color-hover: #f5f0ff;
-    --xy-controls-button-border-color: color-mix(in srgb, var(--theme-surface-dark), white 12%);
-    --xy-attribution-background-color: transparent;
-  }
+[data-mode="dark"] .context-graph {
+  --cg-upcoming: #8b84a8;
+  --cg-link: #4a4466;
+  --cg-dots: color-mix(in srgb, var(--theme-surface-dark), white 12%);
+  --xy-controls-button-background-color: var(--theme-surface-dark);
+  --xy-controls-button-background-color-hover: color-mix(in srgb, var(--theme-surface-dark), white 12%);
+  --xy-controls-button-color: #f5f0ff;
+  --xy-controls-button-color-hover: #f5f0ff;
+  --xy-controls-button-border-color: color-mix(in srgb, var(--theme-surface-dark), white 12%);
+  --xy-attribution-background-color: transparent;
 }
 
 /* No flying: the plane is placed on its node. */

@@ -124,7 +124,7 @@ export default function AgentGraphPanel({
             <div className="mt-space-1 flex flex-wrap items-center gap-space-2 text-small text-text2 dark:text-text2-dark">
               <StatusChip status={agent.status ?? "planned"} />
               {replay && (
-                <span className="rounded-full border border-accent-ink px-space-2 py-[2px] text-label font-bold text-accent-ink">
+                <span className="rounded-full border border-accent-edge px-space-2 py-[2px] text-label font-bold text-accent-ink">
                   Replay: what happened, not live
                 </span>
               )}
