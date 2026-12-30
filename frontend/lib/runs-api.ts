@@ -22,6 +22,9 @@ export interface EnteredNode {
   node_id: string;
   /** ISO 8601 UTC. */
   at: string;
+  /** Tokens the agent had used when it got there (Story 5.2); missing for
+   * runs from before that. */
+  tokens_before?: number | null;
 }
 
 /** One MCP tool call an agent made (Story 4.1b). Summaries are short and
@@ -359,6 +362,9 @@ export interface ProposedFile {
   content: string;
   /** Null when there is nothing to compare, or the files are too long to. */
   diff: string | null;
+  /** Lines writing it would add and remove; null when not compared. */
+  added?: number | null;
+  removed?: number | null;
   content_hash: string;
   disk_hash: string | null;
 }
@@ -402,6 +408,49 @@ export async function writeFiles(runId: string, files: ProposedFile[]): Promise<
   });
   if (!response.ok) throw new Error(await readErrorMessage(response, `Writing the files failed (${response.status}).`));
   return (await response.json()) as FilesReview;
+}
+
+/** A file the run wrote, against what is on disk now (Story 5.3). */
+export interface FileChange {
+  path: string;
+  /** Against what was there before the run's first write. */
+  operation: "created" | "modified";
+  now: "unchanged" | "changed" | "missing";
+  /** Whose version was written, then whose version that one corrected. */
+  contributors: string[];
+  added?: number | null;
+  removed?: number | null;
+}
+
+/** A file the run proposes that isn't written yet. */
+export interface PendingChange {
+  path: string;
+  agent_id: string;
+  operation: "create" | "modify";
+  added: number | null;
+  removed: number | null;
+}
+
+export interface RunChanges {
+  changes: FileChange[];
+  pending?: PendingChange[];
+}
+
+export async function listChanges(runId: string, signal?: AbortSignal): Promise<RunChanges> {
+  const response = await apiFetch(`${API_BASE_URL}/api/runs/${encodeURIComponent(runId)}/changes`, {}, { signal });
+  if (!response.ok) throw new Error(await readErrorMessage(response, `Reading the changes failed (${response.status}).`));
+  return (await response.json()) as RunChanges;
+}
+
+/** Everything an agent wrote up to its last pause, or its result. */
+export async function readWritten(runId: string, agentId: string, signal?: AbortSignal): Promise<string> {
+  const response = await apiFetch(
+    `${API_BASE_URL}/api/runs/${encodeURIComponent(runId)}/agents/${encodeURIComponent(agentId)}/written`,
+    {},
+    { signal }
+  );
+  if (!response.ok) throw new Error(await readErrorMessage(response, `Reading its text failed (${response.status}).`));
+  return ((await response.json()) as { text: string }).text;
 }
 
 /** One file a push would commit (Story 6.2). */
@@ -580,12 +629,13 @@ export function pushAgent(runId: string, agentId: string, guidance: string): Pro
 
 /** Answer the question an agent is waiting on (Story 3.8). The answer must
  * not be empty. Fails with the backend's message if it is no longer waiting,
- * e.g. because it was stopped first. */
-export async function answerAgent(runId: string, agentId: string, answer: string): Promise<void> {
+ * e.g. because it was stopped first. With `decided` false the agent does what
+ * the answer asks, then waits again: it can't finish until you decide. */
+export async function answerAgent(runId: string, agentId: string, answer: string, decided = true): Promise<void> {
   const response = await apiFetch(`${API_BASE_URL}/api/runs/${agentPath(runId, agentId, "answer")}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ answer }),
+    body: JSON.stringify(decided ? { answer } : { answer, decided }),
   });
   if (response.status === 422) throw new Error(ANSWER_REJECTED_MESSAGE);
   if (!response.ok) throw new Error(await readErrorMessage(response, `Sending failed (${response.status}).`));

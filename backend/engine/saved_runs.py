@@ -53,8 +53,8 @@ logger = logging.getLogger(__name__)
 OUTPUT_DIR_NAME = "claude-wrapper-output"
 # 2 added task types, 3 the flight path record, 4 each agent's approved
 # estimate, 5 each agent's pauses, 6 each agent's MCP tool calls and server
-# problems. Older files can still be read.
-FORMAT_VERSION = 6
+# problems, 7 the tokens used at each step. Older files can still be read.
+FORMAT_VERSION = 7
 MAX_RUN_FILE_BYTES = 20 * 1024 * 1024
 # Far beyond any real plan; they bound the work a hostile file can cause.
 MAX_AGENTS = 200
@@ -82,6 +82,8 @@ NodeId = Annotated[str, Field(max_length=500)]
 class SavedEnteredNode(_Strict):
     node_id: NodeId
     at: Timestamp
+    # Story 5.2 (format 7).
+    tokens_before: Tokens | None = None
 
 
 # Far beyond any real run: one pause per time an agent waited on you.
@@ -161,7 +163,7 @@ class SavedAgent(_Strict):
 
 
 class SavedRun(_Strict):
-    version: Literal[1, 2, 3, 4, 5, 6]
+    version: Literal[1, 2, 3, 4, 5, 6, 7]
     run_id: RunId
     intent: str
     model: str

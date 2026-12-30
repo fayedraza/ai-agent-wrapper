@@ -338,7 +338,7 @@ def build_graph(
                 return stopped()
             results = state.get("results", {})
             # The context nodes it reports entering, in order (Story 3.4).
-            entered: list[dict[str, str]] = []
+            entered: list[dict[str, Any]] = []
 
             def on_node(node_id: str) -> None:
                 """Record a reported node. Never overwrites a final status,
@@ -347,7 +347,7 @@ def build_graph(
                     # The record is full; the current node still follows.
                     write("entered node", current_node=node_id)
                     return
-                entered.append({"node_id": node_id, "at": utc_now()})
+                entered.append({"node_id": node_id, "at": utc_now(), "tokens_before": sum(live.values()) or sum(base.values())})
                 write("entered node", current_node=node_id, entered_nodes=json.dumps(entered))
 
             last_usage_write: float | None = None
@@ -427,6 +427,9 @@ def build_graph(
             fingerprints = None
             # The question it is waiting on an answer to (Story 3.8), else None.
             question: str | None = None
+            # A question the developer replied to without deciding: the agent
+            # can't finish while it is open, whatever happens in between.
+            open_question: str | None = None
             # Story 4.3a: why a found server's credentials were rejected.
             setup_errors: dict[tuple[str, str], str] = {}
 
@@ -593,6 +596,7 @@ def build_graph(
                         thinking=use_thinking,
                         session=session,
                         finished=results,
+                        open_question=open_question,
                     )
                 except AgentStopped as exc:
                     return stopped(**totals(exc.input_tokens, exc.output_tokens))
@@ -708,10 +712,19 @@ def build_graph(
                     return stopped(**sums)
                 # The push (or answer) saved `executing`; carry on from the
                 # whole exchange so far.
+                if question is None:
+                    # A push decides about the trouble, not an open question.
+                    answered = Reply("guidance", reply)
+                elif stop.undecided:
+                    open_question = question
+                    answered = Reply("undecided", reply, question)
+                else:
+                    open_question = None
+                    answered = Reply("answer", reply, question)
                 turns.append(
                     Turn(
                         written,
-                        Reply("guidance", reply) if question is None else Reply("answer", reply, question),
+                        answered,
                         rounds,
                         last,
                     )

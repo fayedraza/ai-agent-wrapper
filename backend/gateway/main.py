@@ -120,7 +120,7 @@ from engine.errors import (
     PushFailedError,
     PushRefusedError,
 )
-from engine.apply_files import apply_files, review_files
+from engine.apply_files import apply_files, list_changes, review_files
 from engine.git_state import current_branch
 from engine.push_run import preview_push, push_run
 from engine.mirror import CHECKPOINT_TTL_SECONDS, Mirror
@@ -131,6 +131,8 @@ from engine.models import (
     PlannedBlueprint,
     PushPreview,
     PushRequest,
+    RunChanges,
+    WrittenText,
     ResumePreview,
     ResumeRequest,
     RevokeResult,
@@ -1341,6 +1343,24 @@ def create_files(
     return apply_files(redis_client, run_id, run_project(redis_client, run_id), payload.files)
 
 
+@app.get("/api/runs/{run_id}/changes", response_model=RunChanges, dependencies=[Depends(to_this_machine)])
+def read_changes(run_id: str = Depends(open_run), redis_client: redis.Redis = Depends(get_redis)) -> RunChanges:
+    """Story 5.3: the files the run wrote, against what is on disk now."""
+    return list_changes(redis_client, run_id, run_project(redis_client, run_id))
+
+
+@app.get(
+    "/api/runs/{run_id}/agents/{agent_id}/written", response_model=WrittenText, dependencies=[Depends(to_this_machine)]
+)
+def read_written(agent_id: str, run_id: str = Depends(open_run), redis_client: redis.Redis = Depends(get_redis)) -> WrittenText:
+    """Everything an agent wrote up to its last pause, or its result: a
+    draft stays readable after its question was answered."""
+    if all(agent.agent_id != agent_id for agent in get_run(redis_client, run_id).agents):
+        raise RunNotFoundError(f"Run {run_id!r} has no agent {agent_id!r}.")
+    node = Mirror(redis_client).read_node(run_id, agent_id)
+    return WrittenText(text=node.get("result") or node.get("kept_text") or "")
+
+
 @app.get("/api/runs/{run_id}/push", response_model=PushPreview, dependencies=[Depends(to_this_machine)])
 def read_push(run_id: str = Depends(open_run), redis_client: redis.Redis = Depends(get_redis)) -> PushPreview:
     """Story 6.2: what a push would commit and where it would go."""
@@ -1425,6 +1445,8 @@ def push_run_agent(
 
 class AnswerRequest(BaseModel):
     answer: str = Field(max_length=10_000)
+    # False: it asks for something first, and the question stays open.
+    decided: bool = True
 
     @field_validator("answer")
     @classmethod
@@ -1439,8 +1461,10 @@ def answer_run_agent(
     run_id: str, agent_id: str, payload: AnswerRequest, redis_client: redis.Redis = Depends(get_redis)
 ) -> RunView:
     """Story 3.8: answer the question an agent is waiting on. It continues
-    from the text it had written. 409 if it isn't waiting on a question."""
-    return answer_agent(redis_client, run_id, agent_id, payload.answer)
+    from the text it had written. With `decided` false it does what the
+    answer asks and waits again: it can't finish before a deciding answer.
+    409 if it isn't waiting on a question."""
+    return answer_agent(redis_client, run_id, agent_id, payload.answer, decided=payload.decided)
 
 
 SETUP_BODY_MESSAGE = "Send the server, its scope, and either a value for each field or skip."

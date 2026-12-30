@@ -340,7 +340,7 @@ def test_a_configured_secret_in_a_result_never_reaches_claude_the_store_or_files
     # A token-shaped value it wasn't configured with is caught on saving.
     assert "ghp_" + "A" * 36 not in saved and "looks like a GitHub token" in saved
     data = json.loads((folder / "run.json").read_text())
-    assert data["version"] == 6 and data["agents"][0]["tool_calls"][0]["tool"] == "token"
+    assert data["version"] == 7 and data["agents"][0]["tool_calls"][0]["tool"] == "token"
     assert "## Tool calls" in (folder / "agents" / "a.md").read_text()
 
 

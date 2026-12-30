@@ -663,6 +663,8 @@ So that my cost picture isn't distorted by aborted attempts.
 **Then** cancelled tokens appear as their own distinct line item, never folded into completed-work totals
 **And** if no agent was cancelled during the run, this line item shows zero rather than being silently omitted from the UI
 
+**Status (2026-12-29):** 5.1 to 5.4 are done, as one "Summary" panel on a finished run. 5.1's figures existed since Story 3.5; the difference to the estimate was added with it.
+
 **Epic 5 Summary:** 4 stories, all 4 FRs (FR-19, FR-20, FR-21, FR-22) covered, no forward dependencies — all four are independent facets of the same Post-Run Audit screen.
 
 ## Epic 6: Apply & Push a Run

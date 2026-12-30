@@ -80,6 +80,24 @@ test.describe('Review files', () => {
     await expect(written).toContainText('old.py (written, then changed)');
   });
 
+  test('[P0] updated files start ticked, with the lines each adds and removes', async ({ page }) => {
+    const shown = review([
+      file('new.py', { added: 10, removed: 0 }),
+      file('old.py', { state: 'changed', disk_hash: 'd', diff: 'x', added: 3, removed: 2 }),
+      file('risky.py', { state: 'changed', ticked: false, disk_hash: 'e', diff: 'x', added: 5, removed: 1, notes: ['The file changed since the agent read it.'] }),
+    ]);
+    const { panel } = await openFiles(page, [shown], () => json(review([])));
+    await expect(panel.getByRole('checkbox', { name: 'Write old.py from main' })).toBeChecked();
+    await expect(panel.getByRole('checkbox', { name: 'Write risky.py from main' })).not.toBeChecked();
+    await expect(panel.getByRole('listitem').nth(1)).toContainText('+3 −2');
+    const total = panel.getByTestId('files-ticked');
+    await expect(total).toContainText('2 files ticked: 1 new, 1 updated');
+    await expect(total).toContainText('+13 −2');
+    await panel.getByRole('checkbox', { name: 'Write risky.py from main' }).check();
+    await expect(total).toContainText('3 files ticked: 1 new, 2 updated');
+    await expect(total).toContainText('+18 −3');
+  });
+
   test('[P0] two versions of one file are a choice', async ({ page }) => {
     const shown = review([
       file('a.py', { ticked: false, also_from: [{ agent_id: 'other', path: 'a.py' }] }),

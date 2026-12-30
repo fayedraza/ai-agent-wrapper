@@ -81,6 +81,30 @@ test.describe('Canvas layout', () => {
 });
 
 test.describe('Run canvas', () => {
+  test('[P0] the arrows stay while updates pour in', async ({ page }) => {
+    const live = await startRun(page, view({ main: 'executing' }, 'executing', typed));
+    await openCanvas(page);
+    const arrows = canvas(page).locator('.react-flow__edge');
+    await expect(arrows).toHaveCount(1);
+    // Every frame counts: they used to go for a moment after each update.
+    await page.evaluate(() => {
+      const seen = { least: Infinity, frames: 0 };
+      (window as unknown as { arrowsSeen: typeof seen }).arrowsSeen = seen;
+      const look = new MutationObserver(() => {
+        seen.frames += 1;
+        seen.least = Math.min(seen.least, document.querySelectorAll('.run-canvas .react-flow__edge').length);
+      });
+      look.observe(document.querySelector('.run-canvas')!, { subtree: true, childList: true, characterData: true, attributes: true });
+    });
+    for (let i = 1; i <= 25; i += 1) {
+      await live.send(view({ main: 'executing' }, 'executing', { main: { task_type: 'coordinate', input_tokens: i * 1000, output_tokens: i } }));
+    }
+    await expect(card(page, 'main')).toContainText('Tokens 25k');
+    const seen = await page.evaluate(() => (window as unknown as { arrowsSeen: { least: number; frames: number } }).arrowsSeen);
+    expect(seen.frames).toBeGreaterThan(10);
+    expect(seen.least).toBe(1);
+  });
+
   test('[P0] shows agents, types and arrows, and follows the run live', async ({ page }) => {
     const live = await startRun(page, view({ main: 'executing' }, 'executing', typed));
     await openCanvas(page);

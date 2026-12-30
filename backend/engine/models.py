@@ -103,6 +103,10 @@ class AppliedFile(BaseModel):
     before: str | None
     after: str
     at: str
+    # Lines added and removed by writing it (both writes, if it was written
+    # twice). None when not known: too long, or written before Epic 5.
+    added: int | None = None
+    removed: int | None = None
 
 
 class OtherVersion(BaseModel):
@@ -138,6 +142,9 @@ class ProposedFileView(BaseModel):
     # Unified diff against the file on disk, for `changed`; None when the
     # files are too long to compare.
     diff: str | None = None
+    # Lines writing it would add and remove; None when not compared.
+    added: int | None = None
+    removed: int | None = None
     content_hash: str
     # None when there is no such file.
     disk_hash: str | None = None
@@ -146,6 +153,39 @@ class ProposedFileView(BaseModel):
 class AppliedFileView(AppliedFile):
     # What happened to it since.
     now: Literal["unchanged", "changed", "missing"]
+
+
+class FileChange(AppliedFileView):
+    """A file this run wrote, for its summary (Story 5.3)."""
+
+    # Against what was there before the run's first write.
+    operation: Literal["created", "modified"]
+    # The agent whose version was written, then those whose version it
+    # corrected.
+    contributors: list[str]
+
+
+class PendingChange(BaseModel):
+    """A file the run proposes that isn't written yet (Story 5.3)."""
+
+    path: str
+    agent_id: str
+    operation: Literal["create", "modify"]
+    added: int | None
+    removed: int | None
+
+
+class RunChanges(BaseModel):
+    project_root: str
+    changes: list[FileChange]
+    # Proposed and not on disk: never counted as a change.
+    pending: list[PendingChange] = []
+
+
+class WrittenText(BaseModel):
+    """What an agent has written so far, whole."""
+
+    text: str
 
 
 class FilesReview(BaseModel):
@@ -342,6 +382,9 @@ class EnteredNode(BaseModel):
 
     node_id: str
     at: str
+    # Tokens the agent had used when it got there, input and output (Story
+    # 5.2). None for runs from before that.
+    tokens_before: int | None = None
 
 
 # ok / error: it ran (or its server wasn't running). refused: never run (an

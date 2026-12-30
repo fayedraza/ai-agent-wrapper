@@ -89,18 +89,36 @@ def test_reopening_shows_what_was_written_and_what_changed_since(fake_redis, pro
     assert [(f.path, f.now) for f in applied] == [("a.txt", "unchanged"), ("b.txt", "changed"), ("c.txt", "missing")]
 
 
-def test_a_change_shows_a_diff_starts_unticked_and_keeps_permissions(fake_redis, project_root) -> None:
+def test_a_change_the_agent_read_starts_ticked_with_its_lines_and_keeps_permissions(fake_redis, project_root) -> None:
     target = project_root / "run.py"
     target.write_text("one\ntwo\n")
     target.chmod(0o755)
     _run(fake_redis, project_root, {"w": block("run.py", "one\nTWO")}, read={"w": ["run.py"]})
     view = _only(fake_redis, project_root)
-    assert (view.state, view.ticked, view.can_apply, view.notes) == ("changed", False, True, [])
+    assert (view.state, view.ticked, view.can_apply, view.notes) == ("changed", True, True, [])
+    assert (view.added, view.removed) == (1, 1)
     assert "-two" in view.diff and "+TWO" in view.diff
     old = view.disk_hash
     after = _apply(fake_redis, project_root, view)
     assert target.read_text() == "one\nTWO\n" and stat.S_IMODE(target.stat().st_mode) == 0o755
     assert after.applied[0].before == old
+
+
+def test_a_change_starts_unticked_unless_the_agent_read_the_file_as_it_is(fake_redis, project_root) -> None:
+    (project_root / "a.txt").write_text("one\n")
+    _run(fake_redis, project_root, {"w": block("a.txt", "two")})
+    unread = _only(fake_redis, project_root)
+    assert not unread.ticked and "didn't read" in unread.notes[0]
+    _run(fake_redis, project_root, {"w": block("a.txt", "two")}, read={"w": ["a.txt"]})
+    assert _only(fake_redis, project_root).ticked
+    (project_root / "a.txt").write_text("mine\n")
+    stale = _only(fake_redis, project_root)
+    assert not stale.ticked and stale.notes == ["The file changed since the agent read it."]
+    # Written, then put back to what the agent read: the developer's choice.
+    (project_root / "a.txt").write_text("one\n")
+    _apply(fake_redis, project_root, _only(fake_redis, project_root))
+    (project_root / "a.txt").write_text("one\n")
+    assert not _only(fake_redis, project_root).ticked
 
 
 def test_windows_line_endings_are_kept(fake_redis, project_root) -> None:

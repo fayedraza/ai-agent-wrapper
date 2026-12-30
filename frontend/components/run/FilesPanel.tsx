@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isAbortError } from "@/lib/api-fetch";
 import { reviewFiles, writeFiles, type FilesReview, type ProposedFile } from "@/lib/runs-api";
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "./buttons";
+import LineCounts, { totalLines } from "./LineCounts";
 
 const FOCUS =
   "focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2";
@@ -71,7 +72,8 @@ function FileRow({ file, ticked, locked, onTick, children }: FileRowProps) {
           className={`mt-[2px] h-[16px] w-[16px] flex-shrink-0 accent-accent ${FOCUS}`}
         />
         <span className="min-w-0">
-          <span className="break-all font-mono">{file.path || "(no path)"}</span>
+          <span className="break-all font-mono">{file.path || "(no path)"}</span>{" "}
+          <LineCounts added={file.added} removed={file.removed} />
           <span className="block text-label text-text2 dark:text-text2-dark">
             {STATE_LABELS[file.state]} · from {file.agent_id}
           </span>
@@ -360,6 +362,12 @@ export default function FilesPanel({
             <p className="mt-space-1 text-text2 dark:text-text2-dark">
               Claude Wrapper doesn&apos;t run or test this code, and files from different agents may not fit together.
             </p>
+            {chosen.length > 0 && (
+              <p data-testid="files-ticked" className="mt-space-3 font-semibold">
+                {count(chosen.length)} ticked: {chosen.length - replaced} new, {replaced} updated{" "}
+                <LineCounts {...totalLines(chosen)} />
+              </p>
+            )}
             {toDecide.length > 0 && <ul className="mt-space-3">{toDecide.map(row)}</ul>}
             {already.length > 0 && (
               <details className="mt-space-3">

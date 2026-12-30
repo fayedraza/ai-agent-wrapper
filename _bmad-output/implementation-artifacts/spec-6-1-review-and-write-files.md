@@ -23,7 +23,7 @@ context: ['{project-root}/_bmad-output/planning-artifacts/sprint-change-proposal
 - Format, each on its own line: `@@file: <path>`, a fence, the complete content, the closing fence, `@@end-file`. The end is a closing fence followed directly by `@@end-file`, so code fences inside a file (a README) can't cut it short.
 - Review is offered once a run has ended, whatever its outcome, when it proposes at least one file.
 - Each file shows its path, agent, "new" or "changes an existing file", and its content, or a diff for changes.
-- Starts ticked: a complete, new file, proposed by one agent, with no warning. Everything else starts unticked with its reason.
+- Starts ticked: a complete file, new or an update by an agent that read the file as it is now, with no warning (updates since 2026-12-29, on the developer's request). Everything else starts unticked with its reason.
 - Applying sends the path, agent, and hashes of the content reviewed and of the file on disk. If either differs now, nothing is written and the review reloads.
 - All or nothing: a failed write puts back every file already written, and removes folders it created.
 - What was written (path, agent, hashes, time) is stored with the run in Redis, for Stories 6.2 and 5.3.
@@ -43,7 +43,8 @@ context: ['{project-root}/_bmad-output/planning-artifacts/sprint-change-proposal
 | Scenario | Input / State | Expected Output / Behavior | Error Handling |
 |----------|--------------|---------------------------|----------------|
 | New file | one agent, complete | ticked; written on confirm, folders created | N/A |
-| Existing file | path exists | diff, unticked; keeps its permissions | N/A |
+| Existing file | the agent read it, unchanged since | diff with lines added and removed, ticked; keeps its permissions | N/A |
+| Existing file | the agent didn't read it | diff, warning, unticked | N/A |
 | Two agents, one path | both complete | a choice between them, none picked | apply refuses two for one path |
 | Same agent repeats a path | two complete versions | the last one is used | N/A |
 | Cut off | no end line, or the agent paused inside the file | "incomplete", can't be ticked | N/A |

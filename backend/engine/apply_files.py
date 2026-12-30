@@ -40,11 +40,14 @@ from .models import (
     TERMINAL_STATUSES,
     AppliedFile,
     AppliedFileView,
+    FileChange,
     FileChoice,
     FilesReview,
     OtherVersion,
+    PendingChange,
     ProposedFileView,
     RunAgentView,
+    RunChanges,
     RunView,
 )
 from .proposed_files import ProposedFile, described_change, guess_files, has_files, read_files
@@ -199,6 +202,21 @@ def _diff(path: str, before: str, after: str) -> str | None:
     return "\n".join(difflib.unified_diff(old, new, f"a/{path}", f"b/{path}", lineterm=""))
 
 
+def _line_counts(path: str, before: str | None, after: str) -> tuple[int | None, int | None]:
+    """Lines added and removed going from `before` (None: no file) to
+    `after`; None for both when they are too long to compare."""
+    if before is None:
+        return len(after.splitlines()), 0
+    return _counts_of(_diff(path, before, after))
+
+
+def _counts_of(diff: str | None) -> tuple[int | None, int | None]:
+    if diff is None:
+        return None, None
+    lines = diff.split("\n")[2:]  # after the two file names
+    return sum(line.startswith("+") for line in lines), sum(line.startswith("-") for line in lines)
+
+
 def _syntax_problem(path: str, content: str) -> str | None:
     """Read, never run: a Python file that can't even be parsed."""
     if not path.endswith(".py"):
@@ -252,6 +270,9 @@ def _item(agent: RunAgentView, file: ProposedFile, root: Path, *, crowded: bool,
     else:
         state = "new" if disk is None else "changed"
     can_apply = state in ("new", "changed")
+    # Not over something that changed after this run wrote it.
+    overwrites_later_work = disk is not None and ours is not None and ours != content_hash(disk)
+    added = removed = None
 
     if can_apply:
         if HIDDEN_SECRET.search(file.content):
@@ -260,6 +281,7 @@ def _item(agent: RunAgentView, file: ProposedFile, root: Path, *, crowded: bool,
         if before is not None:
             written = data.decode("utf-8", errors="surrogatepass")
             diff = _diff(file.path, before, written) if compare else None
+            added, removed = _counts_of(diff)
             if before.splitlines() == written.splitlines():
                 notes.append("Only the line endings differ.")
             elif "\r\n" in before and "\r\n" not in written:
@@ -282,6 +304,8 @@ def _item(agent: RunAgentView, file: ProposedFile, root: Path, *, crowded: bool,
                 notes.append("The agent was given a lot to read and may not have seen all of the file that's there.")
         elif (agent.file_fingerprints or {}).get(file.path) is not None:
             notes.append("The agent read this file, but it's gone now.")
+        if before is None:
+            added, removed = _line_counts(file.path, None, file.content)
         if file.guessed:
             notes.append("Guessed from the report: it may be only part of a file.")
         scanner = SecretScanner()
@@ -303,10 +327,14 @@ def _item(agent: RunAgentView, file: ProposedFile, root: Path, *, crowded: bool,
             state=state,
             guessed=file.guessed,
             can_apply=can_apply,
-            ticked=can_apply and not notes and (state == "new" or (ours is not None and ours == content_hash(disk or b""))),
+            # New, or an update by an agent that read the file as it is now:
+            # anything else has a note saying why it isn't.
+            ticked=can_apply and not notes and not overwrites_later_work,
             notes=notes,
             content=file.content,
             diff=diff,
+            added=added,
+            removed=removed,
             content_hash=content_hash(file.content.encode("utf-8", errors="surrogatepass")),
             disk_hash=None if disk is None else content_hash(disk),
         ),
@@ -397,6 +425,57 @@ def _applied_view(root: Path, file: AppliedFile) -> AppliedFileView:
 def review_files(client: redis.Redis, run_id: str, project_root: Path) -> FilesReview:
     """What the run proposes, compared with the project now. Writes nothing."""
     return _review(_ended_run(client, run_id), project_root.resolve(), Mirror(client).read_applied(run_id))
+
+
+def list_changes(client: redis.Redis, run_id: str, project_root: Path) -> RunChanges:
+    """The files this run wrote, against what is on disk now (Story 5.3)."""
+    root = project_root.resolve()
+    run = _ended_run(client, run_id)
+    proposed: dict[str, set[str]] = {}
+    for agent, file in _proposals(run):
+        proposed.setdefault(_key(file.path), set()).add(agent.agent_id)
+    before = _built_on(run)
+    applied = Mirror(client).read_applied(run_id)
+    changes = []
+    for file in applied:
+        if file.added is None and file.before is None:
+            file = _counted_from_disk(root, file)
+        corrected = proposed.get(_key(file.path), set()) & before.get(file.agent_id, set())
+        changes.append(
+            FileChange(
+                **_applied_view(root, file).model_dump(),
+                operation="created" if file.before is None else "modified",
+                contributors=[file.agent_id, *sorted(corrected)],
+            )
+        )
+    pending = [
+        PendingChange(
+            path=view.path,
+            agent_id=view.agent_id,
+            operation="create" if view.state == "new" else "modify",
+            added=view.added,
+            removed=view.removed,
+        )
+        for view in (item.view for item in _items(run, root, applied))
+        # The latest version of each file. One this run already wrote is
+        # listed above, whatever happened to it since.
+        if view.can_apply and view.replaced_by is None and _key(view.path) not in {_key(file.path) for file in applied}
+    ]
+    return RunChanges(
+        project_root=str(root),
+        changes=sorted(changes, key=lambda change: change.path),
+        pending=sorted(pending, key=lambda change: change.path),
+    )
+
+
+def _counted_from_disk(root: Path, file: AppliedFile) -> AppliedFile:
+    """Lines of a file created before they were recorded, if it is still
+    exactly what was written."""
+    data, problem = look(root, file.path) if path_problem(file.path) is None else (None, "refused")
+    text = _text(data) if data is not None and problem is None and content_hash(data) == file.after else None
+    if text is None:
+        return file
+    return file.model_copy(update={"added": len(text.splitlines()), "removed": 0})
 
 
 def _review(run: RunView, root: Path, applied: list[AppliedFile]) -> FilesReview:
@@ -572,13 +651,26 @@ def apply_files(
         for item in chosen:
             view = item.view
             earlier = applied.get(_key(view.path))
+            follows = earlier is not None and earlier.after == view.disk_hash
+            disk = look(root, view.path)[0]
+            added, removed = _line_counts(
+                view.path, None if disk is None else _text(disk), item.data.decode("utf-8", errors="surrogatepass")
+            )
+            if follows and earlier.before is None:
+                # Still a new file: all its lines are this run's.
+                added, removed = len(view.content.splitlines()), 0
+            elif follows:
+                known = None not in (added, removed, earlier.added, earlier.removed)
+                added, removed = (added + earlier.added, removed + earlier.removed) if known else (None, None)
             applied[_key(view.path)] = AppliedFile(
                 path=view.path,
                 agent_id=view.agent_id,
                 # Written twice: what was there before the run's first write.
-                before=earlier.before if earlier and earlier.after == view.disk_hash else view.disk_hash,
+                before=earlier.before if follows else view.disk_hash,
                 after=content_hash(item.data),
                 at=at,
+                added=added,
+                removed=removed,
             )
         writer = _Writer(root)
         try:

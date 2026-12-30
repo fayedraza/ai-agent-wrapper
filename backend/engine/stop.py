@@ -111,6 +111,8 @@ class StopSignal:
         self._decided = threading.Event()
         self._waiting = False
         self._guidance = ""
+        # Story 3.8: the reply left the agent's question open.
+        self._undecided = False
         # Story 4.3f: woken by a sign-in changing, not by a decision.
         self._nudged = False
 
@@ -139,6 +141,7 @@ class StopSignal:
         with self._lock:
             self._decided.clear()
             self._guidance = ""
+            self._undecided = False
             self._nudged = False
             self._waiting = True
             if self._stopped:
@@ -165,14 +168,21 @@ class StopSignal:
             self._waiting = False
             return self._guidance
 
-    def push(self, guidance: str) -> bool:
-        """Wake the waiting agent with `guidance` (or an answer). False if it
-        isn't waiting."""
+    @property
+    def undecided(self) -> bool:
+        """After `await_decision`: the reply asked for something without
+        deciding, so the agent's question is still open (Story 3.8)."""
+        return self._undecided
+
+    def push(self, guidance: str, *, undecided: bool = False) -> bool:
+        """Wake the waiting agent with `guidance` (or an answer, which may
+        leave its question `undecided`). False if it isn't waiting."""
         with self._lock:
             if not self._waiting or self._stopped or (self._decided.is_set() and not self._nudged):
                 return False
             self._nudged = False
             self._guidance = guidance
+            self._undecided = undecided
             self._decided.set()
             return True
 
@@ -412,6 +422,7 @@ def _resume(
     messages: tuple[str, str],
     check: Callable[[RunAgentView], None] | None = None,
     before_wake: Callable[[], None] | None = None,
+    undecided: bool = False,
 ) -> RunView:
     """Wake an agent paused with `status` with `reply`: save `executing`
     (clearing `field`) only if it still has that status, then wake it.
@@ -441,7 +452,7 @@ def _resume(
         raise error(not_paused)
     if before_wake is not None:
         before_wake()
-    if not signal.push(reply):
+    if not signal.push(reply, undecided=undecided):
         # Stopped in between: the stop decides, and it is saved already.
         logger.warning("resuming %s/%s found it no longer waiting", run_id, agent_id)
     try:
@@ -467,12 +478,15 @@ def push_agent(client: redis.Redis, run_id: str, agent_id: str, guidance: str) -
     )
 
 
-def answer_agent(client: redis.Redis, run_id: str, agent_id: str, answer: str) -> RunView:
+def answer_agent(
+    client: redis.Redis, run_id: str, agent_id: str, answer: str, *, decided: bool = True
+) -> RunView:
     """Answer the question an agent is waiting on (Story 3.8). Saves
     `executing` only if it is still waiting, then wakes it with the answer.
     Raises `AgentNotWaitingError` if it isn't waiting or nothing here is
     waiting on it, changing nothing. Of an answer and a stop, exactly one
-    wins."""
+    wins. Not `decided`: the answer asks for something first, and the agent
+    can't finish until a later answer decides."""
 
     def not_setup(agent: RunAgentView) -> None:
         if agent.status == "waiting_input" and agent.setup is not None:
@@ -488,6 +502,7 @@ def answer_agent(client: redis.Redis, run_id: str, agent_id: str, answer: str) -
         error=AgentNotWaitingError,
         messages=(NOT_WAITING_MESSAGE, NOT_ANSWERABLE_MESSAGE),
         check=not_setup,
+        undecided=not decided,
     )
 
 

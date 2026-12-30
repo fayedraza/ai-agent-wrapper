@@ -161,7 +161,9 @@ something only the developer knows. If the developer's intent says they \
 haven't decided something you need, or asks you to check with them first, \
 that is such a choice: ask about it before you rely on it, even if your \
 responsibility says to decide or choose it, rather than settling it with a \
-recommendation of your own.
+recommendation of your own. The developer sees everything you wrote since \
+your last question, so put a draft you ask about in full just before the \
+question.
 
 If you are stuck for another reason (for example, the material contradicts \
 itself, or you lack the access or context you need to go on), stop instead: \
@@ -521,27 +523,18 @@ class AgentTrouble(AgentPause):
         self.reported = reported
 
 
-MAX_CONTEXT_CHARS = 1_200
-MIN_CONTEXT_CHARS = 300
+MAX_CONTEXT_CHARS = 20_000
 
 
 def question_context(text: str) -> str:
-    """What the agent wrote just before asking (Story 3.8), shown above the
-    question: its last paragraph, plus earlier ones while that is short, at
-    most `MAX_CONTEXT_CHARS`. A last paragraph longer than that keeps its
-    end. Empty when the agent wrote nothing first."""
-    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
-    context = ""
-    for paragraph in reversed(paragraphs):
-        joined = f"{paragraph}\n\n{context}" if context else paragraph
-        if len(joined) > MAX_CONTEXT_CHARS:
-            break
-        context = joined
-        if len(context) >= MIN_CONTEXT_CHARS:
-            break
-    if not context and paragraphs:
-        context = "…" + paragraphs[-1][-(MAX_CONTEXT_CHARS - 1):].lstrip()
-    return context
+    """Everything the agent wrote since it last went on, shown above its
+    question (Story 3.8): a draft it asks about is in there, not only in the
+    last lines. Past `MAX_CONTEXT_CHARS` its end is kept, and the drawer
+    offers the whole text. Empty when the agent wrote nothing first."""
+    text = text.strip()
+    if len(text) <= MAX_CONTEXT_CHARS:
+        return text
+    return "…" + text[-(MAX_CONTEXT_CHARS - 1):].lstrip()
 
 
 class AgentQuestion(AgentPause):
@@ -860,9 +853,10 @@ CONTINUE = (
 @dataclass(frozen=True)
 class Reply:
     """What the developer sent a paused agent: guidance on a push (Story
-    3.7), or the answer to its `question` (Story 3.8)."""
+    3.7), the answer to its `question` (Story 3.8), or a reply that leaves
+    the question open (`undecided`)."""
 
-    kind: Literal["guidance", "answer"]
+    kind: Literal["guidance", "answer", "undecided"]
     text: str
     question: str = ""
 
@@ -889,7 +883,20 @@ def reply_message(reply: Reply) -> str:
         return (
             "The developer answered your question.\n\n"
             f"Your question:\n{fence(reply.question.strip())}\n\n"
-            f"Their answer:\n{fence(reply.text.strip())}\n\n{CONTINUE}"
+            f"Their answer:\n{fence(reply.text.strip())}\n\n"
+            "They saw everything you wrote before the question. If this answer asks for something (to see or change "
+            "a draft, or to explain), do that now and ask your question again with `@@question:`. It isn't a yes, so "
+            f"don't go ahead with your own choice unless they tell you to.\n\n{CONTINUE}"
+        )
+    if reply.kind == "undecided":
+        return (
+            "The developer replied to your question but has NOT decided yet.\n\n"
+            f"Your question, still open:\n{fence(reply.question.strip())}\n\n"
+            f"Their reply:\n{fence(reply.text.strip())}\n\n"
+            "Do only what this reply asks for, in full, here in your reply: show, change or explain what they want to "
+            "see. They read everything you write now before they decide. Then ask your question again with "
+            "`@@question:`, updated if their reply changed it, and stop. Don't choose for them, and don't go on to "
+            "the rest of your work: you will be stopped and asked to wait until they decide."
         )
     raise ValueError(f"unknown reply kind {reply.kind!r}")
 
@@ -993,6 +1000,7 @@ def call_agent(
     thinking: bool = True,
     session: AgentSession | None = None,
     finished: Mapping[str, str] | None = None,
+    open_question: str | None = None,
 ) -> AgentOutcome:
     """Make one Claude call for the agent: a tool-use loop when it has
     approved MCP servers (Story 4.1b). Raises `AgentStopped` when `stop`
@@ -1010,7 +1018,9 @@ def call_agent(
     reply (guidance or an answer), oldest first. Without
     `thinking`, or if the model refuses it, no thinking is asked for.
     `session` is what stays the same across the agent's calls: pass the
-    same one to every call of one agent.
+    same one to every call of one agent. `open_question` is a question the
+    developer replied to without deciding: a reply that finishes without
+    asking raises `AgentQuestion` with it again, never an outcome.
 
     Text is returned (and carried by `AgentPause`) with a trailing
     newline if the reply stopped at the end of a line; `join_text` joins
@@ -1108,6 +1118,17 @@ def call_agent(
             input_tokens,
             output_tokens,
             estimated=stop_reason is None,
+            thinking_available=call.thinking_available,
+            rounds=call.rounds,
+            last=_finish(last) if call.rounds else None,
+        )
+    if open_question is not None:
+        # It went ahead although the developer hasn't decided: ask for it.
+        raise AgentQuestion(
+            open_question,
+            text,
+            input_tokens,
+            output_tokens,
             thinking_available=call.thinking_available,
             rounds=call.rounds,
             last=_finish(last) if call.rounds else None,

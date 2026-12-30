@@ -138,6 +138,15 @@ function RouteArrow({ sourceX, sourceY, targetX, targetY, data, style, markerEnd
 }
 
 const NODE_TYPES = { agent: AgentCard };
+// Every card's size, and where arrows meet it. Without these React Flow
+// measures them from the page after every update of a card, and draws no
+// arrows (and fits nothing) until it has: with updates coming in fast, the
+// arrows were gone for most of a run.
+const SIZE = { width: CARD_WIDTH, height: CARD_HEIGHT };
+const HANDLES: NonNullable<AgentNode["handles"]> = [
+  { type: "target", position: Position.Top, x: CARD_WIDTH / 2, y: 0, width: 1, height: 1 },
+  { type: "source", position: Position.Bottom, x: CARD_WIDTH / 2, y: CARD_HEIGHT, width: 1, height: 1 },
+];
 const EDGE_TYPES = { route: RouteArrow };
 const FIT = { padding: 0.1, maxZoom: 1 };
 
@@ -202,6 +211,8 @@ export default function RunCanvas({ agents, revoked = NO_REVOKED, selectedId, on
         data: { agent, revoked },
         width: CARD_WIDTH,
         height: CARD_HEIGHT,
+        measured: SIZE,
+        handles: HANDLES,
         selected: agent.agent_id === selectedId,
         ariaRole: "button",
         ariaLabel: [
@@ -270,6 +281,16 @@ export default function RunCanvas({ agents, revoked = NO_REVOKED, selectedId, on
     flowRef.current = flow;
   }, []);
 
+  // Fit once React Flow has measured the new space too: it watches its own
+  // size, and until then it would fit to the old one.
+  const fitSoon = useCallback(() => {
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (!movedRef.current) void flowRef.current?.fitView(FIT);
+      })
+    );
+  }, []);
+
   // Keep everything in view when the window changes, never on a status change.
   useEffect(() => {
     const container = containerRef.current;
@@ -280,16 +301,16 @@ export default function RunCanvas({ agents, revoked = NO_REVOKED, selectedId, on
       if (next === width) return;
       width = next;
       setColumns(next < 640 ? 2 : next < 900 ? 4 : 5);
-      if (!movedRef.current) void flowRef.current?.fitView(FIT);
+      fitSoon();
     });
     observer.observe(container);
     return () => observer.disconnect();
-  }, []);
+  }, [fitSoon]);
   // Other cards per row means everything moved, so the old view is useless.
   useEffect(() => {
     movedRef.current = false;
-    void flowRef.current?.fitView(FIT);
-  }, [layout]);
+    fitSoon();
+  }, [layout, fitSoon]);
 
   const shown = LEGEND.filter((status) => agents.some((agent) => (agent.status ?? "planned") === status));
 
