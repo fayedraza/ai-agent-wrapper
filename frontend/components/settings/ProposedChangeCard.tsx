@@ -84,7 +84,7 @@ export default function ProposedChangeCard({
               type="button"
               onClick={onApprove}
               disabled={busy}
-              className="flex-1 rounded-sm bg-accent px-space-4 py-space-2 text-small font-semibold text-on-accent shadow-[0_2px_8px_rgba(var(--theme-glow),.28)] transition-transform active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 disabled:opacity-50"
+              className="flex-1 rounded-sm bg-accent px-space-4 py-space-2 text-small font-semibold text-on-accent shadow-[inset_0_0_0_1px_var(--theme-accent-rim),0_2px_8px_rgba(var(--theme-glow),.28)] transition-transform active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 disabled:opacity-50"
             >
               {busy ? "Applying…" : "Approve & Apply"}
             </button>

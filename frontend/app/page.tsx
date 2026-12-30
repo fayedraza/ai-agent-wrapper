@@ -395,7 +395,7 @@ function HomeContent() {
           // Deliberately NOT disabled while loading: resubmitting aborts the
           // in-flight decompose (handleSubmit) and only the latest result is shown.
           disabled={!intent.trim() || runStarting}
-          className="mt-space-3 self-start rounded-sm bg-accent px-space-4 py-space-2 text-small font-semibold text-on-accent shadow-[0_2px_8px_rgba(var(--theme-glow),.28)] transition-transform active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 disabled:opacity-50"
+          className="mt-space-3 self-start rounded-sm bg-accent px-space-4 py-space-2 text-small font-semibold text-on-accent shadow-[inset_0_0_0_1px_var(--theme-accent-rim),0_2px_8px_rgba(var(--theme-glow),.28)] transition-transform active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 disabled:opacity-50"
         >
           {decomposeState.phase === "loading" ? "Decomposing…" : "Decompose task"}
         </button>
@@ -421,7 +421,7 @@ function HomeContent() {
               <button
                 type="button"
                 onClick={() => openPreflight(decomposeState.blueprint)}
-                className="mt-space-4 rounded-sm bg-accent px-space-4 py-space-2 text-small font-semibold text-on-accent shadow-[0_2px_8px_rgba(var(--theme-glow),.28)] transition-transform active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2"
+                className="mt-space-4 rounded-sm bg-accent px-space-4 py-space-2 text-small font-semibold text-on-accent shadow-[inset_0_0_0_1px_var(--theme-accent-rim),0_2px_8px_rgba(var(--theme-glow),.28)] transition-transform active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2"
               >
                 Review access
               </button>

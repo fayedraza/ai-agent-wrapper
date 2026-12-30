@@ -1084,7 +1084,7 @@ export default function PreflightChecklist({
               type="button"
               onClick={() => void handleApprove()}
               disabled={checklistState.phase !== "loaded" || submitting || listingNow}
-              className="rounded-md bg-accent px-space-4 py-space-2 text-small font-semibold text-on-accent shadow-[0_2px_8px_rgba(var(--theme-glow),.28)] transition-transform active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 disabled:opacity-50"
+              className="rounded-md bg-accent px-space-4 py-space-2 text-small font-semibold text-on-accent shadow-[inset_0_0_0_1px_var(--theme-accent-rim),0_2px_8px_rgba(var(--theme-glow),.28)] transition-transform active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 disabled:opacity-50"
             >
               {submitting ? "Starting…" : listingNow ? "Listing tools…" : "Approve & Run"}
             </button>

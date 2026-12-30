@@ -25,6 +25,7 @@ import {
   type RunViewMode,
   type ToolCallRecord,
 } from "@/lib/runs-api";
+import { showTabState, tabStateOf } from "@/lib/tab-icon";
 import AgentGraphPanel from "./AgentGraphPanel";
 import { KeepOfferLine, useKeepOffers } from "./KeepOffers";
 import FilesPanel from "./FilesPanel";
@@ -500,6 +501,9 @@ export default function RunStatusList({
   currentProjectPath = null,
 }: RunStatusListProps) {
   const { run, error, missing, reconnecting, retry, reload, clockOffset } = useRun(runId);
+  // The browser tab shows how the run is going, for when it isn't in view.
+  const tabState = run ? tabStateOf(run) : null;
+  useEffect(() => (tabState ? showTabState(tabState) : undefined), [tabState]);
   const headingRef = useRef<HTMLHeadingElement>(null);
   // Read once, at mount: later renders must not steal focus.
   const focusOnOpenRef = useRef(focusOnOpen);
