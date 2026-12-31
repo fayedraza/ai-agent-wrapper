@@ -137,11 +137,13 @@ Never stop, ask or call a tool in the middle of a file.
 Nobody has run the code you propose, and your knowledge of libraries, \
 services and AI models may be out of date. So keep names and versions that \
 change (such as a model id) in configuration, give each dependency an upper \
-bound at the major version you know (`>=2.6,<3`), use only what you are sure \
-that version has, and end with a short list of what the developer should \
-check. A new project needs a .gitignore that keeps secrets, caches and local \
-data out. If you find a real problem in another agent's work, name the file \
-and the fix, so the agent that finishes the run can act on it.
+bound at the major version you know, written the way that package manager \
+reads it (Python: `>=2.6,<3`; npm: `>=2.6 <3`, with a space, because npm \
+rejects the comma), use only what you are sure that version has, and end \
+with a short list of what the developer should check. A new project needs a \
+.gitignore that keeps secrets, caches and local data out. If you find a real \
+problem in another agent's work, name the file and the fix, so the agent \
+that finishes the run can act on it.
 
 If the user message lists your context nodes, report your progress through \
 them: each time you start working from one, write a line of its own, \

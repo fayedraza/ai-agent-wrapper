@@ -89,8 +89,8 @@ Each of these was planned, written and pushed to GitHub with Claude Wrapper. The
 | Project | What was asked for | How it stands |
 |---|---|---|
 | [pokemon-cards-scalper-detector](https://github.com/fayedraza/pokemon-cards-scalper-detector) | Score how likely each card in a Pokémon set is to be scalped, from a free card API | **Works.** 151 tests pass, and it scores real sets. One agent looked up real cards through an MCP server the app built for it. |
-| [home-search](https://github.com/fayedraza/home-search) | A front page for a home search site, checking the design first | **Works after one fix.** The version numbers in `package.json` need a space instead of a comma before `npm install`. |
-| [home-search, pull request 1](https://github.com/fayedraza/home-search/pull/1) | Add rent search to that page | **Works after the same fix.** 12 files updated, and all 58 tests pass. |
+| [home-search](https://github.com/fayedraza/home-search) | A front page for a home search site, checking the design first | **Works.** `npm install` failed until the version numbers in `package.json` were corrected by hand. |
+| [home-search, pull request 1](https://github.com/fayedraza/home-search/pull/1) | Add rent search to that page | **Works,** with the same correction. 12 files updated, and all 58 tests pass. |
 | [teaching-assistant](https://github.com/fayedraza/teaching-assistant) | Grade student work against a rubric, with a person approving each grade | **Partly.** 145 tests pass, but grading crashes until its model settings are updated. |
 | [research-assistant](https://github.com/fayedraza/research-assistant) | Answer questions from a set of papers, with citations | **Doesn't start.** One file, `index_store.py`, was held back from the push. |
 
@@ -107,7 +107,7 @@ Then real projects showed what was missing:
 - **teaching-assistant** passed its tests, but grading would crash on a retired model. Agents now keep such names in settings, and test the code that calls outside services.
 - **research-assistant** reached GitHub without a file it needs, held back by a false alarm nobody noticed. Files left out of a push are now named beside the button.
 - **pokemon-cards-scalper-detector** worked as pushed. But an agent went ahead without an answer, and used 64 times its estimate. Agents now wait until you decide, and estimates count tool calls.
-- **home-search** couldn't be installed, because of an instruction the app gives its agents. This one is still open.
+- **home-search** worked, but `npm install` failed because of an instruction the app gives its agents. The instruction now covers npm as well as Python.
 
 **[Read the post-mortems](docs/post-mortems.md)** for what happened each time, why it wasn't caught, and what changed.
 

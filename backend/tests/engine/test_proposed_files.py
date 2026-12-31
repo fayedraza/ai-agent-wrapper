@@ -151,3 +151,10 @@ def test_guesses_the_first_block_under_a_heading_with_one_path() -> None:
 def test_a_guess_cut_off_is_incomplete() -> None:
     (file,) = guess_files("### `a.py`\n```python\nx")
     assert file.guessed and not file.complete
+
+
+def test_the_prompt_shows_version_limits_for_python_and_npm() -> None:
+    """npm rejects Python's comma: a generated package.json couldn't be installed."""
+    prompt = " ".join(SYSTEM_PROMPT.split())
+    assert "Python: `>=2.6,<3`" in prompt
+    assert "npm: `>=2.6 <3`" in prompt

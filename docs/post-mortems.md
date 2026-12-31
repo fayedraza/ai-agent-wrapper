@@ -10,7 +10,7 @@ Claude Wrapper was tested by building real projects with it. This page records w
 | 4 | Dec 29 | [An agent went ahead without an answer](#4-an-agent-went-ahead-without-an-answer) | [pokemon-cards-scalper-detector](https://github.com/fayedraza/pokemon-cards-scalper-detector) | Fixed |
 | 5 | Dec 29 | [The canvas lost its lines during a run](#5-the-canvas-lost-its-lines-during-a-run) | pokemon-cards-scalper-detector | Fixed |
 | 6 | Dec 29 | [An estimate was 64 times too low](#6-an-estimate-was-64-times-too-low) | pokemon-cards-scalper-detector | Improved |
-| 7 | Dec 30 | [A generated app couldn't be installed](#7-a-generated-app-couldnt-be-installed) | [home-search](https://github.com/fayedraza/home-search) | **Open** |
+| 7 | Dec 30 | [A generated app couldn't be installed](#7-a-generated-app-couldnt-be-installed) | [home-search](https://github.com/fayedraza/home-search) | Changed; not yet tried in a new run |
 
 Dates are when the problem was found, in 2026.
 
@@ -65,7 +65,7 @@ Dates are when the problem was found, in 2026.
 - **What happened:** `npm install` refused the generated `package.json`.
 - **Cause:** Claude Wrapper's own instructions, added while fixing problem 2. They tell agents to write version limits like `>=2.6,<3`. Python accepts that; npm needs a space instead of the comma.
 - **Why it wasn't caught:** every project pushed until then was in Python.
-- **What changed:** nothing yet. Changing the comma to a space in `package.json` gets round it.
+- **What changed:** agents are told to write version limits the way each package manager reads them, with an example for Python and one for npm. The two version numbers in home-search were corrected by hand.
 
 ## What we learned
 
