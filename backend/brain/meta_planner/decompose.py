@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import anthropic
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from brain.claude_model import DEFAULT_MODEL
 from brain.settings_router.router import sanitize_slug
@@ -51,9 +51,12 @@ from .models import (
     PlannerReply,
     ServiceChoice,
     ServiceMention,
+    SpecPlannerReply,
+    TaskSpec,
     planner_output_from_reply,
 )
 from .secret_files import is_secret_path
+from .spec_text import render_spec, with_stories
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +66,9 @@ logger = logging.getLogger(__name__)
 # into an unparseable 502. 16000 is the safe ceiling for a non-streaming
 # `messages.parse` call; going higher requires switching to streaming.
 MAX_TOKENS = 16000
+# Story 2.4: a plan from a spec also holds each agent's story and criteria.
+# Just under what the SDK allows without streaming (about 21,300).
+SPEC_PLAN_MAX_TOKENS = 21000
 
 # Bound how much of the project root is fed to the decomposer per file and
 # overall, so a large codebase can't blow the context window -- same
@@ -204,6 +210,31 @@ work.
   `estimated_cost_usd` (on each agent) and every `aggregate_estimated_*`
   field (top-level) -- they exist in this schema, but whatever you put there
   is discarded and recomputed server-side. Leave them at their defaults.
+"""
+
+
+# Added to the system prompt when planning from an approved spec (Story 2.4).
+SPEC_RULES = """
+The user message also has the spec the developer approved for this task. It
+settles what to build: plan agents that together deliver every capability in
+it, within its constraints, and nothing it lists as not part of the task.
+Where the intent and the spec differ, follow the spec.
+
+For every agent, also write:
+- `story`: 2 to 4 sentences on what it delivers and for whom, and which
+  constraints and decisions of the spec bear on it. The agent sees the whole
+  spec too, so don't copy it.
+- `acceptance_criteria`: 2 to 5 checks that its own work is done, each one
+  "Given ..., when ..., then ..." sentence that someone reading the work can
+  decide. They follow from the success of the capabilities it covers.
+- `covers`: the ids (such as "CAP-1") of the capabilities its work delivers.
+  Several agents may cover one. An agent that only tests, reviews, documents
+  or combines others' work covers none, unless the capability asks for
+  exactly that work.
+
+For each entry under "Not decided yet", make exactly one agent responsible
+for asking the developer, say so in its responsibility and story, and make
+every agent that needs the answer depend on it.
 """
 
 
@@ -1112,14 +1143,23 @@ def _build_custom(
     return choices, built
 
 
-def _ask_planner(client: anthropic.Anthropic, model: str, user_content: str) -> PlannerOutput:
+def ask_for(
+    client: anthropic.Anthropic,
+    model: str,
+    system: str,
+    user_content: str,
+    output_format: type[BaseModel],
+    max_tokens: int,
+    what: str = "a plan",
+) -> Any:
+    """One structured reply from Claude, or `MetaPlannerLLMError`."""
     try:
         response = client.messages.parse(
             model=model,
-            max_tokens=MAX_TOKENS,
-            system=SYSTEM_PROMPT,
+            max_tokens=max_tokens,
+            system=system,
             messages=[{"role": "user", "content": user_content}],
-            output_format=PlannerReply,
+            output_format=output_format,
         )
     except TypeError as exc:
         # Mirrors classify_request: the SDK raises a bare TypeError (not an
@@ -1127,7 +1167,7 @@ def _ask_planner(client: anthropic.Anthropic, model: str, user_content: str) -> 
         raise MetaPlannerLLMError(str(exc)) from exc
     except ValidationError as exc:
         # The SDK checks the reply against the schema, e.g. the task types.
-        raise MetaPlannerLLMError("Claude returned a plan in an unexpected form. Try again.") from exc
+        raise MetaPlannerLLMError(f"Claude returned {what} in an unexpected form. Try again.") from exc
     except anthropic.AnthropicError as exc:
         raise MetaPlannerLLMError(str(exc)) from exc
 
@@ -1137,7 +1177,17 @@ def _ask_planner(client: anthropic.Anthropic, model: str, user_content: str) -> 
         # truncation, a refusal, or any response that isn't parseable text,
         # not just a type-checker artifact.
         raise MetaPlannerLLMError("Claude did not return structured output")
-    if isinstance(parsed, PlannerReply):
+    return parsed
+
+
+def _ask_planner(client: anthropic.Anthropic, model: str, user_content: str, with_spec: bool = False) -> PlannerOutput:
+    if with_spec:
+        parsed = ask_for(
+            client, model, SYSTEM_PROMPT + SPEC_RULES, user_content, SpecPlannerReply, SPEC_PLAN_MAX_TOKENS
+        )
+    else:
+        parsed = ask_for(client, model, SYSTEM_PROMPT, user_content, PlannerReply, MAX_TOKENS)
+    if isinstance(parsed, (PlannerReply, SpecPlannerReply)):
         parsed = planner_output_from_reply(parsed)
     return parsed
 
@@ -1153,6 +1203,7 @@ def decompose_task(
     report: dict | None = None,
     build_custom: "BuildCustom | None" = None,
     custom_off: bool = False,
+    spec: TaskSpec | None = None,
 ) -> DagBlueprint:
     """Decompose a developer intent into a `DagBlueprint`. Read-only,
     preview-only: no `.claude/` write, no checkpoint store, no agent runs
@@ -1196,6 +1247,11 @@ def decompose_task(
     the intent); each one built is shown to the second pass and always
     has a row. With `custom_off` (Settings) none is built and the
     placeholder says so. `report["custom"]` is how many were built.
+
+    Story 2.4: `spec` is the spec the developer approved (`ready_spec`). The
+    planner then also writes each agent's story, acceptance criteria and the
+    capabilities it covers; the spec, and the capabilities no agent covers,
+    are kept in the plan. Without one, the call is the same as before.
     """
     if not intent.strip():
         raise MetaPlannerValidationError("intent must not be blank")
@@ -1203,12 +1259,15 @@ def decompose_task(
     context = _read_project_context(project_root)
     servers = list(mcp_servers or [])
     available = {server.name: server for server in servers if server.status == "available"}
+    task = f"Developer intent:\n{intent}"
+    if spec is not None:
+        task += f"\n\n---\n\nThe spec the developer approved:\n\n{render_spec(spec)}"
     user_content = (
         f"Project root snapshot:\n\n{context}\n\n---\n\n{_mcp_servers_section(servers)}"
-        f"\n\n---\n\nDeveloper intent:\n{intent}"
+        f"\n\n---\n\n{task}"
     )
 
-    parsed = _ask_planner(client, model, user_content)
+    parsed = _ask_planner(client, model, user_content, spec is not None)
     needs = sanitize_capabilities(getattr(parsed, "capabilities", None) or [], set(available))
     words = list(dict.fromkeys(word for need in needs for word, _ in need.candidates))
     report = report if report is not None else {}
@@ -1236,10 +1295,10 @@ def decompose_task(
         second = (
             f"Project root snapshot:\n\n{context}\n\n---\n\n{_mcp_servers_section(servers)}"
             + "".join(f"\n\n---\n\n{section}" for section in sections)
-            + f"\n\n---\n\nDeveloper intent:\n{intent}"
+            + f"\n\n---\n\n{task}"
         )
         try:
-            parsed = _ask_planner(client, model, second)
+            parsed = _ask_planner(client, model, second, spec is not None)
             report["second_pass"] = "done"
         except MetaPlannerLLMError as exc:
             logger.warning("Planning with servers found online failed, so the first plan is used: %s", exc)
@@ -1248,7 +1307,7 @@ def decompose_task(
     found_all = {**found, **{server.name: server for server in custom}} if report.get("second_pass") == "done" else {}
     # Story 4.4: a custom server always has a row, as a named one does.
     must = [picked.chosen[name] for name in picked.chosen if name in picked.named] + custom
-    plan = _finish(parsed, project_root, model, available, found_all, alternatives, must)
+    plan = _finish(parsed, project_root, model, available, found_all, alternatives, must, spec)
     used = {n.mcp_server.name for a in plan.agents for n in a.nodes if n.mcp_server is not None}
     # A choice whose server has no row any more is dropped (placeholders stay).
     plan = plan.model_copy(
@@ -1292,6 +1351,7 @@ def _finish(
     found: dict[str, ServerSummary],
     alternatives: dict[str, list[ServerSummary]] | None = None,
     own_rows: list[ServerSummary] | None = None,
+    spec: TaskSpec | None = None,
 ) -> DagBlueprint:
     # Pass 1: sanitize + dedup every node_id, keyed by the LLM's original
     # (untrusted) node_id string so pass 2 can remap parent_id/depends_on
@@ -1372,7 +1432,11 @@ def _finish(
     # whole plan at once, since an agent's input includes what its
     # dependencies write.
     # The capabilities are only for looking up: never stored with the plan.
+    # Story 2.4: which capabilities are covered is worked out here, too.
+    final_agents, uncovered = with_stories(final_agents, spec)
     plan = DagBlueprint.model_validate(
-        parsed.model_copy(update={"agents": final_agents}).model_dump(exclude={"capabilities"})
+        parsed.model_copy(
+            update={"agents": final_agents, "spec": spec, "uncovered_capabilities": uncovered}
+        ).model_dump(exclude={"capabilities"})
     )
     return estimate_plan(plan, project_root, model)

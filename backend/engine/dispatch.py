@@ -66,6 +66,7 @@ from langgraph.graph import END, START, StateGraph
 
 from brain.claude_model import ResolvedModel
 from brain.meta_planner.models import AgentSpec, DagBlueprint
+from brain.meta_planner.spec_text import agent_brief
 from dynamic_tools import credentials, oauth, revoked
 from dynamic_tools.models import ServerSummary
 from dynamic_tools.runtime import SetupRejected, approved_servers
@@ -597,6 +598,7 @@ def build_graph(
                         session=session,
                         finished=results,
                         open_question=open_question,
+                        brief=agent_brief(blueprint, agent),
                     )
                 except AgentStopped as exc:
                     return stopped(**totals(exc.input_tokens, exc.output_tokens))

@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import PermissionManagerDrawer from "@/components/permission-manager/PermissionManagerDrawer";
 import PreflightChecklist from "@/components/preflight/PreflightChecklist";
@@ -12,13 +12,16 @@ import SettingsDrawer from "@/components/settings/SettingsDrawer";
 import RunsDrawer from "@/components/run/RunsDrawer";
 import RunStatusList from "@/components/run/RunStatusList";
 import ProposedAgentList from "@/components/task-list/ProposedAgentList";
+import SpecReview from "@/components/task-list/SpecReview";
 import { isAbortError, PROJECT_CHANGED_EVENT, PROJECT_LOST_EVENT } from "@/lib/api-fetch";
-import { decomposeTask, type PlannedBlueprint } from "@/lib/meta-planner-api";
+import { decomposeTask, draftSpec, type PlannedBlueprint, type TaskSpec } from "@/lib/meta-planner-api";
+import { choosePlanWithBmad, onPlanWithBmadChange, planWithBmad } from "@/lib/plan-with-bmad";
 import { getCurrentProject, type CurrentProject } from "@/lib/projects-api";
 import { runHref, type RunViewMode } from "@/lib/runs-api";
 
 type DecomposeState =
   | { phase: "idle" }
+  | { phase: "drafting" }
   | { phase: "loading" }
   | { phase: "error"; message: string }
   | { phase: "result"; blueprint: PlannedBlueprint };
@@ -46,7 +49,8 @@ const HEADER_BUTTON =
  * address (`?run=<id>`), so it survives a refresh and can be linked to.
  * Story 1.5a: the header shows the chosen project (and its Git branch, read
  * only) with a Change button; until a project is chosen, the chooser
- * replaces the task box.
+ * replaces the task box. Story 2.4: with "Plan with BMad" on, the button
+ * drafts a spec instead, and agents are planned once it is approved.
  */
 export default function Home() {
   // The address is only known in the browser, hence the boundary.
@@ -83,6 +87,11 @@ function HomeContent() {
   const inFlightIntentRef = useRef<string | null>(null);
 
   useEffect(() => () => decomposeAbortRef.current?.abort(), []);
+
+  // Story 2.4: the spec being reviewed, and the task it was drafted for. It
+  // is used only while that is still the task in the box.
+  const withSpec = useSyncExternalStore(onPlanWithBmadChange, planWithBmad, () => false);
+  const [draft, setDraft] = useState<{ intent: string; spec: TaskSpec } | null>(null);
 
   const [projectState, setProjectState] = useState<ProjectState>({ phase: "loading" });
   const [chooserOpen, setChooserOpen] = useState(false);
@@ -135,6 +144,7 @@ function HomeContent() {
     decomposeAbortRef.current?.abort();
     inFlightIntentRef.current = null;
     setDecomposeState({ phase: "idle" });
+    setDraft(null);
     closeOverlays();
     if (openRunId !== null) window.history.pushState(null, "", "/");
     setProjectState({ phase: "loaded", current });
@@ -192,22 +202,33 @@ function HomeContent() {
 
   const closeRuns = useCallback(() => setRunsOpen(false), []);
 
-  async function handleSubmit() {
+  // With "Plan with BMad" on, the button drafts a spec; without it, or once
+  // `spec` is approved, it plans the agents.
+  async function handleSubmit(spec?: TaskSpec) {
     const trimmed = intent.trim();
     if (!trimmed || runStarting || noProject) return;
-    if (inFlightIntentRef.current === trimmed) return; // same intent already in flight
+    const drafting = withSpec && spec === undefined;
+    const request = `${drafting ? "draft" : spec ? "spec" : "plan"}:${trimmed}`;
+    if (inFlightIntentRef.current === request) return; // same intent already in flight
 
     decomposeAbortRef.current?.abort();
     const controller = new AbortController();
     decomposeAbortRef.current = controller;
-    inFlightIntentRef.current = trimmed;
+    inFlightIntentRef.current = request;
 
     // Resubmitting clears any open review and stops showing any run.
     setPreflightPlan(null);
     if (openRunId !== null) window.history.pushState(null, "", "/");
-    setDecomposeState({ phase: "loading" });
+    setDecomposeState({ phase: drafting ? "drafting" : "loading" });
     try {
-      const blueprint = await decomposeTask(trimmed, controller.signal);
+      if (drafting) {
+        const drafted = await draftSpec(trimmed, controller.signal);
+        if (controller.signal.aborted) return;
+        setDraft({ intent: trimmed, spec: drafted });
+        setDecomposeState({ phase: "idle" });
+        return;
+      }
+      const blueprint = await decomposeTask(trimmed, controller.signal, spec);
       if (controller.signal.aborted) return;
       setDecomposeState({ phase: "result", blueprint });
     } catch (error) {
@@ -220,6 +241,19 @@ function HomeContent() {
       if (decomposeAbortRef.current === controller) inFlightIntentRef.current = null;
     }
   }
+
+  // Turning the switch drops a request still going. A finished plan stays.
+  function toggleWithSpec() {
+    if (decomposeState.phase === "drafting" || decomposeState.phase === "loading") {
+      decomposeAbortRef.current?.abort();
+      inFlightIntentRef.current = null;
+      setDecomposeState({ phase: "idle" });
+    }
+    choosePlanWithBmad(!withSpec);
+  }
+
+  const draftIsCurrent = draft !== null && draft.intent === intent.trim();
+  const showSpec = withSpec && openRunId === null && decomposeState.phase !== "drafting";
 
   return (
     <div className="flex flex-1 flex-col bg-bg dark:bg-bg-dark" data-project-state={projectState.phase}>
@@ -389,6 +423,35 @@ function HomeContent() {
           className="mt-space-4 w-full rounded-md border-[1.5px] border-black/10 bg-bg px-space-3 py-space-3 font-sans text-small text-text1 focus-visible:border-accent-edge focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/10 dark:bg-bg-dark dark:text-text1-dark"
         />
 
+        <div className="mt-space-3 flex items-start gap-space-3">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={withSpec}
+            aria-labelledby="plan-with-bmad-label"
+            aria-describedby="plan-with-bmad-hint"
+            disabled={runStarting}
+            onClick={toggleWithSpec}
+            className={`relative mt-[2px] h-[24px] w-[42px] flex-shrink-0 rounded-full transition-colors disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 ${
+              withSpec ? "bg-accent" : "bg-black/20 dark:bg-white/20"
+            }`}
+          >
+            <span
+              aria-hidden
+              className={`absolute top-[3px] h-[18px] w-[18px] rounded-full shadow transition-all ${withSpec ? "left-[21px] bg-on-accent" : "left-[3px] bg-white"}`}
+            />
+          </button>
+          <div>
+            <p id="plan-with-bmad-label" className="text-small font-semibold text-text1 dark:text-text1-dark">
+              Plan with BMad
+            </p>
+            <p id="plan-with-bmad-hint" className="text-small leading-relaxed text-text2 dark:text-text2-dark">
+              Agree on a short spec first, then give each agent a story to meet. Better for larger tasks; uses more
+              tokens.
+            </p>
+          </div>
+        </div>
+
         <button
           type="button"
           onClick={() => void handleSubmit()}
@@ -397,8 +460,36 @@ function HomeContent() {
           disabled={!intent.trim() || runStarting}
           className="mt-space-3 self-start rounded-sm bg-accent px-space-4 py-space-2 text-small font-semibold text-on-accent shadow-[inset_0_0_0_1px_var(--theme-accent-rim),0_2px_8px_rgba(var(--theme-glow),.28)] transition-transform active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 disabled:opacity-50"
         >
-          {decomposeState.phase === "loading" ? "Decomposing…" : "Decompose task"}
+          {withSpec
+            ? decomposeState.phase === "drafting"
+              ? "Drafting the spec…"
+              : draftIsCurrent
+                ? "Draft the spec again"
+                : "Draft the spec"
+            : decomposeState.phase === "loading"
+              ? "Decomposing…"
+              : "Decompose task"}
         </button>
+
+        {showSpec && draft !== null && !draftIsCurrent && (
+          <p role="status" className="mt-space-3 text-small text-text2 dark:text-text2-dark">
+            The task has changed since its spec was drafted, so draft it again.
+          </p>
+        )}
+        {showSpec && draft !== null && draftIsCurrent && (
+          <SpecReview
+            spec={draft.spec}
+            planning={decomposeState.phase === "loading"}
+            planned={decomposeState.phase === "result" && Boolean(decomposeState.blueprint.spec)}
+            disabled={runStarting}
+            onChange={(spec) => {
+              setDraft({ ...draft, spec });
+              // Agents planned from the spec as it was no longer match it.
+              setDecomposeState({ phase: "idle" });
+            }}
+            onApprove={() => void handleSubmit(draft.spec)}
+          />
+        )}
 
         {openRunId === null && decomposeState.phase === "error" && (
           <p role="alert" className="mt-space-3 text-small text-status-failed dark:text-status-failed-dark">
@@ -416,6 +507,8 @@ function HomeContent() {
               aggregateEstimatedTokens={decomposeState.blueprint.aggregate_estimated_tokens}
               aggregateEstimatedDurationSeconds={decomposeState.blueprint.aggregate_estimated_duration_seconds}
               aggregateEstimatedCostUsd={decomposeState.blueprint.aggregate_estimated_cost_usd}
+              spec={decomposeState.blueprint.spec}
+              uncovered={decomposeState.blueprint.uncovered_capabilities}
             />
             {decomposeState.blueprint.agents.length > 0 && (
               <button
@@ -446,7 +539,7 @@ function HomeContent() {
           />
         )}
 
-        {openRunId === null && !noProject && decomposeState.phase === "idle" && (
+        {openRunId === null && !noProject && decomposeState.phase === "idle" && !(withSpec && draft) && (
           <p className="mt-space-5 text-small text-text2 dark:text-text2-dark">
             Open Settings to submit a natural-language configuration request for{" "}
             <code className="font-mono">.claude/</code>, or open Permissions to view, add, or revoke
@@ -463,6 +556,10 @@ function HomeContent() {
           onStartingChange={setRunStarting}
           onStarted={(runId) => {
             setPreflightPlan(null);
+            // Its spec has been used, too.
+            if (decomposeState.phase === "result" && decomposeState.blueprint.plan_id === preflightPlan.plan_id) {
+              setDraft(null);
+            }
             // A plan runs once, so it isn't offered again on going back. A
             // different plan waiting there (this one resumed a run) stays.
             setDecomposeState((prev) =>

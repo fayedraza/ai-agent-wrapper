@@ -8,7 +8,8 @@ is part of its dependents' input.
 
 Per agent:
 - input = a fixed system-prompt-and-framing figure, plus the intent and the
-  agent's id, type and responsibility, plus each required file (capped like
+  agent's id, type and responsibility, the approved spec and its story if
+  the plan was made from one, plus each required file (capped like
   the engine caps it), plus a line for every other required node, plus each
   direct dependency's estimated result (or, when resuming, a kept agent's
   real one). A result is shorter than the output it came from: reasoning
@@ -40,6 +41,7 @@ from pathlib import Path
 from .flight_path import resolve_under_project, select_flight_path
 from .models import AgentSpec, DagBlueprint
 from .prompt_limits import MAX_EMBEDDED_CHARS, MAX_FILE_CHARS
+from .spec_text import agent_brief
 
 # All figures below are fitted to the recorded runs in
 # tests/brain/meta_planner/fixtures/recorded_runs.json (Opus 5.5).
@@ -250,8 +252,9 @@ def _estimate_agent(
     files: _Files,
     prices: tuple[float, float],
     output: int,
+    brief_chars: int = 0,
 ) -> AgentSpec:
-    framing_chars = len(intent) + len(agent.node_id) + len(agent.task_type or "") + len(agent.responsibility)
+    framing_chars = brief_chars + len(intent) + len(agent.node_id) + len(agent.task_type or "") + len(agent.responsibility)
     embedded, notes, flat = _node_costs(agent, files)
     embedded = min(embedded + sum(dependency_chars), MAX_EMBEDDED_CHARS)
 
@@ -374,5 +377,8 @@ def estimate_plan(
         if node_id in before:
             output = scaled_output(output, _context_tokens(agent, files), _context_tokens(before[node_id], files))
         outputs[node_id] = result_chars(agent, output)
-        estimated[node_id] = _estimate_agent(agent, blueprint.intent, dependency_chars, files, prices, output)
+        # Story 2.4: the spec and story, from the whole plan: an agent also
+        # gets the criteria of kept agents.
+        brief_chars = len(agent_brief(planned or blueprint, agent) or "")
+        estimated[node_id] = _estimate_agent(agent, blueprint.intent, dependency_chars, files, prices, output, brief_chars)
     return with_aggregates(blueprint.model_copy(update={"agents": [estimated[a.node_id] for a in blueprint.agents]}))

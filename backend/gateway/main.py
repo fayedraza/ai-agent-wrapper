@@ -59,6 +59,7 @@ from brain.meta_planner.decompose import (
     MetaPlannerValidationError,
     decompose_task,
 )
+from brain.meta_planner.models import TaskSpec
 from brain.meta_planner.preflight import (
     REGISTRY_OFF_NOTE,
     REGISTRY_PARTIAL_NOTE,
@@ -70,6 +71,8 @@ from brain.meta_planner.preflight import (
     PreflightValidationError,
     build_checklist,
 )
+from brain.meta_planner.spec import draft_spec
+from brain.meta_planner.spec_text import SpecNotReadyError, ready_spec
 from brain.settings_router.apply import apply_action
 from brain.settings_router.grants import (
     PermissionGrantNotFoundError,
@@ -485,6 +488,12 @@ class ProposeRequest(BaseModel):
 
 class DecomposeRequest(BaseModel):
     intent: str
+    # Story 2.4: the spec the developer approved, when planning from one.
+    spec: TaskSpec | None = None
+
+
+class DraftSpecRequest(BaseModel):
+    intent: str
 
 
 @app.exception_handler(ProjectNotChosenError)
@@ -595,6 +604,14 @@ async def handle_meta_planner_validation_error(request: Request, exc: MetaPlanne
     return JSONResponse(
         status_code=400,
         content=ErrorEnvelope(error_code="meta_planner.invalid_intent", message=str(exc)).model_dump(),
+    )
+
+
+@app.exception_handler(SpecNotReadyError)
+async def handle_spec_not_ready(request: Request, exc: SpecNotReadyError) -> JSONResponse:
+    return JSONResponse(
+        status_code=400,
+        content=ErrorEnvelope(error_code="meta_planner.invalid_spec", message=str(exc)).model_dump(),
     )
 
 
@@ -828,6 +845,24 @@ def _servers_for_planning(project_root: Path) -> list[ConfiguredServer]:
         return []
 
 
+@app.post("/api/meta-planner/spec", response_model=TaskSpec)
+def draft_task_spec(
+    payload: DraftSpecRequest,
+    claude_dir: Path = Depends(get_claude_dir),
+    client: anthropic.Anthropic = Depends(get_anthropic_client),
+    model: ResolvedModel = Depends(get_model),
+) -> TaskSpec:
+    """Story 2.4: a draft spec for the task, for the developer to edit and
+    approve. One Claude call; nothing is stored or written."""
+    try:
+        return draft_spec(payload.intent, claude_dir.parent.resolve(), client, model=model.model)
+    except MetaPlannerLLMError as exc:
+        message = model_rejection_message(exc.__cause__, model) if exc.__cause__ else None
+        if message is None:
+            raise
+        raise MetaPlannerLLMError(message) from exc
+
+
 @app.post("/api/meta-planner/decompose", response_model=PlannedBlueprint)
 def decompose(
     payload: DecomposeRequest,
@@ -866,6 +901,9 @@ def decompose(
     tools (no call to the service). Its files are kept under
     `~/.claude-wrapper/servers/<plan_id>/` and removed when the plan
     expires.
+
+    Story 2.4: with an approved `spec`, the agents are planned from it, and
+    it is kept in the plan.
     """
     project_root = claude_dir.parent.resolve()
     # Check the plan store first, so a down Redis costs no Claude call.
@@ -874,6 +912,7 @@ def decompose(
     # A blank intent is rejected before any server is started.
     if not payload.intent.strip():
         raise MetaPlannerValidationError("intent must not be blank")
+    spec = ready_spec(payload.spec) if payload.spec is not None else None
     mcp_servers = _servers_for_planning(project_root)
     settings = app_settings.load()
     searching = settings.registry_search
@@ -921,6 +960,7 @@ def decompose(
             report=report,
             build_custom=build_custom,
             custom_off=not settings.build_custom_servers,
+            spec=spec,
         )
     except MetaPlannerLLMError as exc:
         custom_build.remove_plan(plan_id)

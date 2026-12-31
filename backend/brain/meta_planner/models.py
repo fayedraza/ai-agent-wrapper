@@ -131,6 +131,38 @@ class Node(BaseModel):
 TaskType = Literal["coordinate", "research", "plan", "build", "test", "review", "document"]
 
 
+# --- the approved spec (Story 2.4, "Plan with BMad") ----------------------------
+
+
+class SpecCapability(BaseModel):
+    """One thing the result must do, and how to tell that it does."""
+
+    id: str = Field(description="CAP-1, CAP-2, ... Set server-side in a draft.")
+    intent: str = Field(description="One sentence: who can do what, and why. What, not how.")
+    success: str = Field(description="One sentence a test or a demonstration can decide.")
+
+
+class SpecQuestion(BaseModel):
+    """Something the task leaves open. Before the spec can be used, the
+    developer answers it or leaves it for an agent to ask during the run."""
+
+    question: str
+    answer: str = ""
+    ask_during_run: bool = False
+
+
+class TaskSpec(BaseModel):
+    """What the developer agrees to before any agent is planned, after
+    BMad's spec: why, capabilities, constraints and non-goals."""
+
+    why: str
+    capabilities: list[SpecCapability] = Field(default_factory=list)
+    constraints: list[str] = Field(default_factory=list)
+    non_goals: list[str] = Field(default_factory=list)
+    assumptions: list[str] = Field(default_factory=list)
+    questions: list[SpecQuestion] = Field(default_factory=list)
+
+
 class AgentSpec(BaseModel):
     """One agent in a decomposed task: the main orchestrator or one subagent."""
 
@@ -191,6 +223,18 @@ class AgentSpec(BaseModel):
             "for this field."
         ),
     )
+    # Story 2.4: only in a plan made from an approved spec, else empty.
+    story: str = Field(
+        default="",
+        description="What this agent delivers and for whom, and what it must respect: 2 to 4 sentences.",
+    )
+    acceptance_criteria: list[str] = Field(
+        default_factory=list,
+        description="2 to 5 checks that this agent's own work is done, each one 'Given ..., when ..., then ...' sentence.",
+    )
+    covers: list[str] = Field(
+        default_factory=list, description="Ids of the spec's capabilities this agent's work delivers, e.g. 'CAP-1'."
+    )
 
 
 class DagBlueprint(BaseModel):
@@ -222,6 +266,12 @@ class DagBlueprint(BaseModel):
     )
     # Story 4.3e: the service chosen per missing capability. Server-filled.
     service_choices: list["ServiceChoice"] = Field(
+        default_factory=list, description="Server-filled. Always empty from the Meta-Planner."
+    )
+    # Story 2.4: the approved spec the plan was made from, and the ids of
+    # its capabilities that no agent covers. Server-filled.
+    spec: TaskSpec | None = Field(default=None, description="Server-filled. Always null from the Meta-Planner.")
+    uncovered_capabilities: list[str] = Field(
         default_factory=list, description="Server-filled. Always empty from the Meta-Planner."
     )
 
@@ -366,6 +416,23 @@ PlannerReply = _reply_model(
     _PLAN_FIELDS,
     "The plan.",
     {"agents": list[PlannerReplyAgent], "capabilities": list[PlannerReplyCapability]},
+)
+
+# Story 2.4: asked for only when planning from a spec, so an ordinary plan's
+# grammar stays as small as it was.
+PlannerReplyStoryAgent = _reply_model(
+    "PlannerReplyStoryAgent",
+    PlannedAgent,
+    (*_AGENT_FIELDS, "story", "acceptance_criteria", "covers"),
+    "One agent of the plan.",
+    {"nodes": list[PlannerReplyNode]},
+)
+SpecPlannerReply = _reply_model(
+    "SpecPlannerReply",
+    PlannerOutput,
+    _PLAN_FIELDS,
+    "The plan.",
+    {"agents": list[PlannerReplyStoryAgent], "capabilities": list[PlannerReplyCapability]},
 )
 
 

@@ -58,6 +58,30 @@ export interface ContextGraphNode {
 /** The kind of work an agent does. */
 export type TaskType = "coordinate" | "research" | "plan" | "build" | "test" | "review" | "document";
 
+/** Story 2.4: one thing the result must do, and how to tell that it does. */
+export interface SpecCapability {
+  id: string;
+  intent: string;
+  success: string;
+}
+
+/** Something the task leaves open: answered, or left for an agent to ask. */
+export interface SpecQuestion {
+  question: string;
+  answer: string;
+  ask_during_run: boolean;
+}
+
+/** Story 2.4: what the developer agrees to before agents are planned. */
+export interface TaskSpec {
+  why: string;
+  capabilities: SpecCapability[];
+  constraints: string[];
+  non_goals: string[];
+  assumptions: string[];
+  questions: SpecQuestion[];
+}
+
 export interface AgentSpec {
   node_id: string;
   parent_id: string | null;
@@ -78,6 +102,10 @@ export interface AgentSpec {
   /** Always server-computed (backend `estimate.py`): estimated dollar cost of this agent's call at
    * the configured model's input and output prices. */
   estimated_cost_usd: number;
+  /** Story 2.4: only in a plan made from a spec; empty or missing otherwise. */
+  story?: string;
+  acceptance_criteria?: string[];
+  covers?: string[];
 }
 
 export interface DagBlueprint {
@@ -90,6 +118,10 @@ export interface DagBlueprint {
   aggregate_estimated_duration_seconds: number;
   /** Always server-computed (backend `estimate.py`): sum of every agent's own `estimated_cost_usd`. */
   aggregate_estimated_cost_usd: number;
+  /** Story 2.4: the approved spec the plan was made from, and the ids of its
+   * capabilities that no agent covers (server-computed). */
+  spec?: TaskSpec | null;
+  uncovered_capabilities?: string[];
 }
 
 /** Story 3.1b: a decomposed blueprint plus the id it is stored under
@@ -101,15 +133,34 @@ export interface PlannedBlueprint extends DagBlueprint {
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
+/** Story 2.4: draft a spec for the task, to edit and approve. Nothing is
+ * stored. */
+export async function draftSpec(intent: string, signal?: AbortSignal): Promise<TaskSpec> {
+  const response = await apiFetch(
+    `${API_BASE_URL}/api/meta-planner/spec`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ intent }),
+    },
+    { timeoutMs: LLM_TIMEOUT_MS, signal, mutates: false }
+  );
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response, `Drafting the spec failed (${response.status}).`));
+  }
+  return (await response.json()) as TaskSpec;
+}
+
 /** Decompose a submitted intent into a `DagBlueprint` preview, stored
- * server-side under its `plan_id` (24 h). Nothing executes. */
-export async function decomposeTask(intent: string, signal?: AbortSignal): Promise<PlannedBlueprint> {
+ * server-side under its `plan_id` (24 h). Nothing executes. With `spec`,
+ * the agents are planned from it (Story 2.4). */
+export async function decomposeTask(intent: string, signal?: AbortSignal, spec?: TaskSpec): Promise<PlannedBlueprint> {
   const response = await apiFetch(
     `${API_BASE_URL}/api/meta-planner/decompose`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ intent }),
+      body: JSON.stringify(spec ? { intent, spec } : { intent }),
     },
     { timeoutMs: LLM_TIMEOUT_MS, signal, mutates: false }
   );

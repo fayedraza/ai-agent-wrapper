@@ -312,7 +312,38 @@ So that I can judge efficiency before approving anything.
 **Then** I see the selected route overlaid on the graph — covering required context within the token budget, at the most efficient available route
 **And** I see a per-agent and aggregate token/duration estimate before execution
 
-**Epic 2 Summary:** 3 stories, all 4 in-scope FRs (FR-7, FR-8, FR-9, FR-10) covered, no forward dependencies. FR-4 (Pre-Flight approval) is deliberately not in this epic — it opens Epic 3 instead, where approval leads directly into execution.
+### Story 2.4: Plan with BMad
+
+Added 2026-12-31.
+
+As a developer,
+I want to agree on a short spec before the agents are planned, and have each agent get a story with acceptance criteria,
+So that larger tasks are built to something I approved, and gaps come up before the run instead of during it.
+
+**Acceptance Criteria:**
+
+**Given** "Plan with BMad" is on (it is off by default, and my last choice is remembered)
+**When** I submit a task
+**Then** I get a draft spec to edit: why, capabilities with their success, constraints, non-goals, assumptions and open questions
+**And** nothing is written to my project
+
+**Given** a draft spec
+**When** I approve it
+**Then** agents are planned from it, each with a story, acceptance criteria and the capabilities it covers
+**And** I can't approve it until each open question is answered or left for an agent to ask me
+**And** I am warned about any capability that no agent covers
+
+**Given** a plan made from a spec
+**When** it runs, is resumed or is saved
+**Then** each agent gets the spec and its story, agents that check others' work also get those agents' criteria, and the estimates count the added text
+
+**Given** the switch is off
+**When** I submit a task
+**Then** it is planned as before
+
+*Not in this story: criteria results in the run summary, writing the spec into the project, and agents that run code.*
+
+**Epic 2 Summary:** 4 stories, all 4 in-scope FRs (FR-7, FR-8, FR-9, FR-10) covered, no forward dependencies. Story 2.4 was added 2026-12-31 and has no FR of its own yet. FR-4 (Pre-Flight approval) is deliberately not in this epic — it opens Epic 3 instead, where approval leads directly into execution.
 
 ## Epic 3: Approve & Run a Task
 

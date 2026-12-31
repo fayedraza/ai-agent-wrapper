@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import type { AgentSpec } from "@/lib/meta-planner-api";
+import type { AgentSpec, TaskSpec } from "@/lib/meta-planner-api";
 import TaskTypeLabel from "@/components/run/TaskTypeLabel";
 import { formatDuration, formatTokens } from "@/lib/format";
 import AgentContextGraph from "./AgentContextGraph";
@@ -18,6 +18,31 @@ interface ProposedAgentListProps {
   /** `DagBlueprint.aggregate_estimated_cost_usd` -- sum of every agent's own
    * `estimated_cost_usd`. */
   aggregateEstimatedCostUsd: number;
+  /** Story 2.4: the spec the plan was made from, and the ids of its
+   * capabilities that no agent covers. */
+  spec?: TaskSpec | null;
+  uncovered?: string[];
+}
+
+/** Story 2.4: what an agent delivers and when its work is done. */
+function AgentStory({ agent }: { agent: AgentSpec }) {
+  const criteria = agent.acceptance_criteria ?? [];
+  if (!agent.story && criteria.length === 0) return null;
+  return (
+    <div className="mb-space-3 cursor-auto text-small leading-relaxed text-text1 dark:text-text1-dark">
+      {agent.story && <p>{agent.story}</p>}
+      {criteria.length > 0 && (
+        <>
+          <p className="mt-space-2 text-label font-bold text-text2 dark:text-text2-dark">Done when</p>
+          <ul aria-label={`Acceptance criteria of ${agent.node_id}`} className="mt-space-1 list-disc pl-space-4">
+            {criteria.map((criterion, index) => (
+              <li key={index}>{criterion}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
 }
 
 /** e.g. "$0.02" or "$0.0006" for a sub-cent estimate -- a raw token count
@@ -58,6 +83,8 @@ export default function ProposedAgentList({
   aggregateEstimatedTokens,
   aggregateEstimatedDurationSeconds,
   aggregateEstimatedCostUsd,
+  spec,
+  uncovered = [],
 }: ProposedAgentListProps) {
   const [expandedNodeId, setExpandedNodeId] = useState<string | null>(null);
 
@@ -93,6 +120,25 @@ export default function ProposedAgentList({
           {formatCost(aggregateEstimatedCostUsd ?? 0)}
         </span>
       </p>
+      {uncovered.length > 0 && (
+        <div
+          role="alert"
+          data-testid="uncovered-capabilities"
+          className="rounded-sm border border-status-trouble px-space-3 py-space-2 text-small text-text1 dark:border-status-trouble-dark dark:text-text1-dark"
+        >
+          <p className="font-semibold">
+            No agent covers {uncovered.length === 1 ? "this capability" : "these capabilities"}. Plan again, or change
+            the spec.
+          </p>
+          <ul className="mt-space-1 list-disc pl-space-4">
+            {uncovered.map((id) => (
+              <li key={id}>
+                {id}: {spec?.capabilities.find((capability) => capability.id === id)?.intent}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {agents.map((agent) => {
         const expanded = expandedNodeId === agent.node_id;
         const panelId = `agent-context-graph-${agent.node_id}`;
@@ -134,6 +180,9 @@ export default function ProposedAgentList({
                 Uses results from {agent.depends_on.join(", ")}
               </p>
             )}
+            {(agent.covers ?? []).length > 0 && (
+              <p className="mt-space-1 text-label text-text2 dark:text-text2-dark">Covers {agent.covers?.join(", ")}</p>
+            )}
             <p className="mt-space-1 text-label text-text2 dark:text-text2-dark">
               {formatTokens(agent.estimated_tokens ?? 0)} ·{" "}
               {formatDuration(agent.estimated_duration_seconds ?? 0)} ·{" "}
@@ -149,6 +198,7 @@ export default function ProposedAgentList({
                   if (event.key === "Enter" || event.key === " ") event.stopPropagation();
                 }}
               >
+                <AgentStory agent={agent} />
                 <AgentContextGraph agentId={agent.node_id} nodes={agent.nodes} flightPath={agent.flight_path} />
               </div>
             )}

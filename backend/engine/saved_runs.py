@@ -31,7 +31,7 @@ from typing import Annotated, Literal
 import redis
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from brain.meta_planner.models import DagBlueprint, Node, TaskType
+from brain.meta_planner.models import DagBlueprint, Node, TaskSpec, TaskType
 from brain.settings_router.router import sanitize_slug
 
 from .errors import PlanNotFoundError, RunNotSaveableError, SaveFailedError
@@ -535,6 +535,24 @@ def _commit(run: SavedRun) -> str:
     return f"`{run.git_commit[:12]}`" + (", with uncommitted changes" if run.git_dirty else "")
 
 
+def _render_spec(spec: TaskSpec) -> list[str]:
+    """The approved spec (Story 2.4)."""
+    lines = ["", "## Spec", ""]
+    if spec.why:
+        lines += [_inline(spec.why), ""]
+    lines += [f"- **{_inline(c.id)}:** {_inline(c.intent)} Success: {_inline(c.success)}" for c in spec.capabilities]
+    questions = [f"{q.question} {q.answer or 'Left for an agent to ask.'}" for q in spec.questions]
+    for title, items in (
+        ("Constraints", spec.constraints),
+        ("Not part of this task", spec.non_goals),
+        ("Assumptions", spec.assumptions),
+        ("Questions", questions),
+    ):
+        if items:
+            lines += ["", f"**{title}**", "", *(f"- {_inline(item)}" for item in items)]
+    return lines
+
+
 def _render(run: SavedRun) -> dict[str, str]:
     done = sum(a.status == "completed" for a in run.agents)
     lines = [
@@ -548,6 +566,8 @@ def _render(run: SavedRun) -> dict[str, str]:
     ]
     if run.error:
         lines.append(f"- **Problem:** {_inline(run.error)}")
+    if run.plan is not None and run.plan.spec is not None:
+        lines += _render_spec(run.plan.spec)
     lines += ["", "## Agents", "", "| Agent | Type | Outcome | Task | Tokens |", "| --- | --- | --- | --- | --- |"]
     lines += [
         f"| [{a.agent_id}](agents/{a.agent_id}.md) | {a.task_type or ''} | {a.status or 'not run'} | {_inline(a.responsibility)} | {_tokens(a)} |"

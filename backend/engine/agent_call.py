@@ -801,9 +801,11 @@ def build_user_message(
     activity: ToolActivity | None = None,
     unavailable: Mapping[tuple[str, str], str] | None = None,
     finished: Mapping[str, str] | None = None,
+    brief: str | None = None,
 ) -> str:
     """`finished` is every result so far, not only the agent's own
-    dependencies: only the names of the files in them are passed on."""
+    dependencies: only the names of the files in them are passed on.
+    `brief` is the approved spec and the agent's story (Story 2.4)."""
     budget = _Budget(MAX_EMBEDDED_CHARS)
     parts = [
         f"Overall intent:\n{intent}",
@@ -811,6 +813,8 @@ def build_user_message(
         + (f"Your kind of work: {agent.task_type}\n" if agent.task_type else "")
         + f"Your responsibility:\n{agent.responsibility}",
     ]
+    if brief:
+        parts.append(brief)
     if dependency_results:
         fitted = _fit_results(dependency_results)
         deps = "\n\n".join(_embed(dep_id, result, budget) for dep_id, result in fitted.items())
@@ -1003,6 +1007,7 @@ def call_agent(
     session: AgentSession | None = None,
     finished: Mapping[str, str] | None = None,
     open_question: str | None = None,
+    brief: str | None = None,
 ) -> AgentOutcome:
     """Make one Claude call for the agent: a tool-use loop when it has
     approved MCP servers (Story 4.1b). Raises `AgentStopped` when `stop`
@@ -1022,7 +1027,8 @@ def call_agent(
     `session` is what stays the same across the agent's calls: pass the
     same one to every call of one agent. `open_question` is a question the
     developer replied to without deciding: a reply that finishes without
-    asking raises `AgentQuestion` with it again, never an outcome.
+    asking raises `AgentQuestion` with it again, never an outcome. `brief`
+    is the approved spec and the agent's story, if there is one.
 
     Text is returned (and carried by `AgentPause`) with a trailing
     newline if the reply stopped at the end of a line; `join_text` joins
@@ -1042,6 +1048,7 @@ def call_agent(
         thinking=thinking,
         session=session or AgentSession(),
         finished=finished or {},
+        brief=brief,
     )
     spent = call.spent
 
@@ -1177,6 +1184,8 @@ class _Call:
     session: AgentSession
     # Every result so far in the run, for the names of their files.
     finished: Mapping[str, str] = field(default_factory=dict)
+    # The approved spec and the agent's story (Story 2.4).
+    brief: str | None = None
     spent: _Spent = field(default_factory=_Spent)
     request: dict[str, Any] = field(default_factory=dict)
     # Tool rounds completed in this call: assistant and user messages.
@@ -1262,6 +1271,7 @@ class _Call:
                 activity=activity if box is not None else None,
                 unavailable=unavailable,
                 finished=self.finished,
+                brief=self.brief,
             )
         elif self.continuation:
             # The task message stays as first sent; what changed since goes
