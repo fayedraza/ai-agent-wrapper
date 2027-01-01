@@ -1,6 +1,6 @@
 /**
  * Client for the app's own settings (Story 4.3a), kept by the backend in
- * `~/.claude-wrapper/settings.json`, plus AI provider metadata, API key
+ * `~/.ai-agent-wrapper/settings.json`, plus AI provider metadata, API key
  * management, and live connection testing under `/api/llm/providers`.
  */
 

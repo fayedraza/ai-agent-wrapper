@@ -2,7 +2,7 @@
 (Story 4.1b).
 
 Each stdio server is started in its own process group (`stdio.py`). While
-it runs, its group is recorded in `~/.claude-wrapper/mcp-processes.json`
+it runs, its group is recorded in `~/.ai-agent-wrapper/mcp-processes.json`
 with the process's start time and a hash of its command line (never the
 command itself: it may carry credentials), and with the backend that owns
 it (its pid, start time and command hash). The entry is removed once the
@@ -48,7 +48,7 @@ class Unreadable(Exception):
 
 def registry_path() -> Path:
     # Read per call: tests point HOME somewhere else.
-    return Path.home() / ".claude-wrapper" / FILE_NAME
+    return Path.home() / ".ai-agent-wrapper" / FILE_NAME
 
 
 def _ps(pid: int, field: str) -> str | None:

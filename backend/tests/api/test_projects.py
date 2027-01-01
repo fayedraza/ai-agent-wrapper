@@ -1,6 +1,6 @@
 """Story 1.5a: choosing the project -- `/api/projects/*`, the remembered
 choice, and every feature reading the chosen project. HOME is a temp folder
-per test (conftest), so `~/.claude-wrapper/projects.json` starts empty."""
+per test (conftest), so `~/.ai-agent-wrapper/projects.json` starts empty."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ def test_the_choice_survives_a_restart(client: TestClient, folder: Path) -> None
     _choose(client, folder)
     saved = json.loads(store.store_path().read_text())
     assert saved["current"] == str(folder)
-    assert store.store_path() == Path(os.environ["HOME"]) / ".claude-wrapper" / "projects.json"
+    assert store.store_path() == Path(os.environ["HOME"]) / ".ai-agent-wrapper" / "projects.json"
 
     # A new app instance reads only the file.
     assert TestClient(client.app).get("/api/projects/current").json()["project"]["path"] == str(folder)

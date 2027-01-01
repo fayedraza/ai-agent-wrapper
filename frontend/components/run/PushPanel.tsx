@@ -94,7 +94,17 @@ const toggled = (set: ReadonlySet<string>, item: string, on: boolean) => {
  * account, repo, branch, message and every file first; nothing happens
  * before the confirm.
  */
-export default function PushPanel({ runId, startOpen = false }: { runId: string; startOpen?: boolean }) {
+export default function PushPanel({
+  runId,
+  startOpen = false,
+  loadPreview,
+  submitPush,
+}: {
+  runId: string;
+  startOpen?: boolean;
+  loadPreview?: (signal?: AbortSignal) => Promise<PushPreview>;
+  submitPush?: (request: PushRequest) => Promise<PushPreview>;
+}) {
   const [open, setOpen] = useState(startOpen);
   const [preview, setPreview] = useState<PushPreview | null>(null);
   const [form, setForm] = useState<Form | null>(null);
@@ -106,6 +116,12 @@ export default function PushPanel({ runId, startOpen = false }: { runId: string;
   const startRef = useRef<HTMLButtonElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const messageRef = useRef<HTMLParagraphElement>(null);
+  const loadPreviewRef = useRef(loadPreview);
+  const submitPushRef = useRef(submitPush);
+  useEffect(() => {
+    loadPreviewRef.current = loadPreview;
+    submitPushRef.current = submitPush;
+  });
   useEffect(() => {
     if (startOpen) sectionRef.current?.focus();
   }, [startOpen]);
@@ -117,7 +133,10 @@ export default function PushPanel({ runId, startOpen = false }: { runId: string;
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
-    previewPush(runId, controller.signal)
+    const fetchPreview = loadPreviewRef.current
+      ? loadPreviewRef.current(controller.signal)
+      : previewPush(runId, controller.signal);
+    fetchPreview
       .then((next) => {
         if (controller.signal.aborted) return;
         setPreview(next);
@@ -158,7 +177,7 @@ export default function PushPanel({ runId, startOpen = false }: { runId: string;
     setWorking(true);
     setError(null);
     try {
-      const next = await pushRun(runId, request);
+      const next = submitPushRef.current ? await submitPushRef.current(request) : await pushRun(runId, request);
       setPreview(next);
       setForm(startForm(next, null));
       setConfirming(false);

@@ -1,5 +1,5 @@
 """The chosen project and the recent list, kept in
-`~/.claude-wrapper/projects.json` (Story 1.5a).
+`~/.ai-agent-wrapper/projects.json` (Story 1.5a).
 
 A small file, not Redis: the app must start, and show the chooser, without
 Redis. Written atomically (a temporary file moved into place) under a lock
@@ -43,7 +43,7 @@ class ProjectsFile(BaseModel):
 
 def store_path() -> Path:
     # Read per call: tests point HOME somewhere else.
-    return Path.home() / ".claude-wrapper" / "projects.json"
+    return Path.home() / ".ai-agent-wrapper" / "projects.json"
 
 
 @contextlib.contextmanager

@@ -138,13 +138,19 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8
 
 /** Story 2.4: draft a spec for the task, to edit and approve. Nothing is
  * stored. */
-export async function draftSpec(intent: string, signal?: AbortSignal): Promise<TaskSpec> {
+export async function draftSpec(
+  intent: string,
+  signal?: AbortSignal,
+  extraFiles?: string[]
+): Promise<TaskSpec> {
+  const body: Record<string, unknown> = { intent };
+  if (extraFiles && extraFiles.length > 0) body.extra_files = extraFiles;
   const response = await apiFetch(
     `${API_BASE_URL}/api/meta-planner/spec`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ intent }),
+      body: JSON.stringify(body),
     },
     { timeoutMs: LLM_TIMEOUT_MS, signal, mutates: false }
   );
@@ -157,13 +163,20 @@ export async function draftSpec(intent: string, signal?: AbortSignal): Promise<T
 /** Decompose a submitted intent into a `DagBlueprint` preview, stored
  * server-side under its `plan_id` (24 h). Nothing executes. With `spec`,
  * the agents are planned from it (Story 2.4). */
-export async function decomposeTask(intent: string, signal?: AbortSignal, spec?: TaskSpec): Promise<PlannedBlueprint> {
+export async function decomposeTask(
+  intent: string,
+  signal?: AbortSignal,
+  spec?: TaskSpec,
+  extraFiles?: string[]
+): Promise<PlannedBlueprint> {
+  const body: Record<string, unknown> = spec ? { intent, spec } : { intent };
+  if (extraFiles && extraFiles.length > 0) body.extra_files = extraFiles;
   const response = await apiFetch(
     `${API_BASE_URL}/api/meta-planner/decompose`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(spec ? { intent, spec } : { intent }),
+      body: JSON.stringify(body),
     },
     { timeoutMs: LLM_TIMEOUT_MS, signal, mutates: false }
   );

@@ -98,7 +98,7 @@ def test_planning_builds_it_and_pre_flight_offers_it_unticked(api: TestClient) -
     for word in ("Bob", "secret", "meeting", "project"):
         assert word not in sent
     # Its files are under the temp HOME for this plan, never the project.
-    folder = Path.home() / ".claude-wrapper" / "servers" / plan_id / "custom-evernote"
+    folder = Path.home() / ".ai-agent-wrapper" / "servers" / plan_id / "custom-evernote"
     assert (folder / "spec.json").exists() and (folder / "server.py").exists()
     node = planned.json()["agents"][0]["nodes"][0]
     assert node["mcp_server"]["origin"] == "custom" and node["mcp_server"]["custom_plan"] == plan_id
@@ -134,7 +134,7 @@ def test_an_invalid_spec_twice_leaves_the_placeholder_with_why(api: TestClient) 
     assert len(claude.spec_calls) == 2 and len(claude.planner_calls) == 1
     (placeholder,) = api.post("/api/preflight/checklist", json={"plan_id": planned["plan_id"]}).json()["custom_servers"]
     assert placeholder["note"] == "Couldn't build a custom server for Evernote: base_url must use https"
-    assert not (Path.home() / ".claude-wrapper" / "servers" / planned["plan_id"]).joinpath("custom-evernote").exists()
+    assert not (Path.home() / ".ai-agent-wrapper" / "servers" / planned["plan_id"]).joinpath("custom-evernote").exists()
 
 
 def test_with_the_setting_off_no_spec_is_asked_for(api: TestClient) -> None:
@@ -167,4 +167,4 @@ def test_a_planning_failure_leaves_no_server_files(api: TestClient) -> None:
     response = api.post("/api/meta-planner/decompose", json={"intent": INTENT})
 
     assert response.status_code == 502 and calls
-    assert not (Path.home() / ".claude-wrapper" / "servers" / calls[0]).exists()
+    assert not (Path.home() / ".ai-agent-wrapper" / "servers" / calls[0]).exists()

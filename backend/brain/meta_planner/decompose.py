@@ -85,6 +85,7 @@ _SKIP_DIR_NAMES = {
     "__pycache__",
     ".venv",
     "venv",
+    "ai-agent-wrapper-output",
     "claude-wrapper-output",
     ".next",
     "dist",
@@ -359,12 +360,50 @@ def _file_priority(relative: str) -> tuple[int, str]:
     return (3, relative)
 
 
-def _read_project_context(project_root: Path) -> str:
+def sanitize_custom_files(project_root: Path, extra_files: list[str] | None) -> list[str]:
+    """Validate and deduplicate developer-selected project file paths.
+
+    Only existing regular files inside `project_root` (never `.git` or
+    `.mcp.json`, and never symlinks escaping the project root) are kept.
+    """
+    if not extra_files or not project_root.exists():
+        return []
+    root_resolved = project_root.resolve()
+    valid: list[str] = []
+    seen: set[str] = set()
+    for raw in extra_files:
+        text = str(raw).strip().replace("\\", "/")
+        while text.startswith("./"):
+            text = text[2:]
+        if not text or text.startswith(("/", "~")) or ":" in text:
+            continue
+        parts = text.split("/")
+        if any(part in ("", ".", "..") for part in parts):
+            continue
+        if any(part.lower() in (".git", ".mcp.json") for part in parts):
+            continue
+        candidate = project_root / text
+        try:
+            resolved = candidate.resolve()
+            resolved.relative_to(root_resolved)
+            if not resolved.is_file():
+                continue
+        except (OSError, ValueError):
+            continue
+        norm = "/".join(parts)
+        if norm not in seen:
+            seen.add(norm)
+            valid.append(norm)
+    return valid
+
+
+def _read_project_context(project_root: Path, *, extra_files: list[str] | None = None) -> str:
     """Read a bounded snapshot of the project root as decomposition context.
 
     Always starts with the project's full (secret-filtered, bounded) file tree
     so the Meta-Planner sees every package, manifest, schema, and test path
-    even in large repos, then includes file contents prioritized by role
+    even in large repos, then includes any developer-selected custom files
+    first, followed by file contents prioritized by role
     (manifests/config/schemas/CI -> source code -> tests -> content/docs) up
     to `_MAX_CONTEXT_CHARS`.
     """
@@ -372,7 +411,8 @@ def _read_project_context(project_root: Path) -> str:
         return "(project root does not exist yet -- treat this as a new, empty codebase.)"
 
     shown_paths, omitted_paths = list_project_paths(project_root, max_paths=_MAX_TREE_PATHS)
-    if not shown_paths:
+    custom_paths = sanitize_custom_files(project_root, extra_files)
+    if not shown_paths and not custom_paths:
         return "(project root has no files beyond .claude/ and .git -- treat this as a new, empty codebase.)"
 
     tree_lines = [f"- {rel}" for rel in shown_paths]
@@ -383,7 +423,34 @@ def _read_project_context(project_root: Path) -> str:
     chunks: list[str] = [tree_section]
     total_chars = len(tree_section)
 
+    included: set[str] = set()
+    if custom_paths:
+        custom_header = "## Developer-selected custom files (always include for relevant agents)\n"
+        chunks.append(custom_header)
+        total_chars += len(custom_header)
+        for relative in custom_paths:
+            path = project_root / relative
+            try:
+                raw = path.read_bytes()
+            except OSError:
+                continue
+            if b"\x00" in raw:
+                continue
+            text = raw.decode("utf-8", errors="replace")
+            limit = _MAX_CHARS_PER_FILE * 2
+            truncated = text[:limit]
+            if len(text) > limit:
+                truncated += "\n...(truncated)"
+            entry = f"### {relative}\n{truncated}\n"
+            if total_chars + len(entry) > _MAX_CONTEXT_CHARS:
+                break
+            chunks.append(entry)
+            total_chars += len(entry)
+            included.add(relative)
+
     for relative in sorted(shown_paths, key=_file_priority):
+        if relative in included:
+            continue
         path = project_root / relative
         try:
             raw = path.read_bytes()
@@ -1325,6 +1392,7 @@ def decompose_task(
     build_custom: "BuildCustom | None" = None,
     custom_off: bool = False,
     spec: TaskSpec | None = None,
+    extra_files: list[str] | None = None,
 ) -> DagBlueprint:
     """Decompose a developer intent into a `DagBlueprint`. Read-only,
     preview-only: no `.claude/` write, no checkpoint store, no agent runs
@@ -1377,7 +1445,8 @@ def decompose_task(
     if not intent.strip():
         raise MetaPlannerValidationError("intent must not be blank")
 
-    context = _read_project_context(project_root)
+    custom_files = sanitize_custom_files(project_root, extra_files)
+    context = _read_project_context(project_root, extra_files=custom_files)
     servers = list(mcp_servers or [])
     available = {server.name: server for server in servers if server.status == "available"}
     task = f"Developer intent:\n{intent}"
@@ -1454,7 +1523,7 @@ def decompose_task(
     found_all = {**found, **{server.name: server for server in custom}} if report.get("second_pass") == "done" else {}
     # Story 4.4: a custom server always has a row, as a named one does.
     must = [picked.chosen[name] for name in picked.chosen if name in picked.named] + custom
-    plan = _finish(parsed, project_root, model, available, found_all, alternatives, must, spec)
+    plan = _finish(parsed, project_root, model, available, found_all, alternatives, must, spec, custom_files)
     used = {n.mcp_server.name for a in plan.agents for n in a.nodes if n.mcp_server is not None}
     # A choice whose server has no row any more is dropped (placeholders stay).
     plan = plan.model_copy(
@@ -1490,6 +1559,44 @@ def _kept_choice(choice: ServiceChoice, used: set[str]) -> ServiceChoice:
     return choice
 
 
+def _attach_custom_files(agents: list[AgentSpec], custom_files: list[str]) -> list[AgentSpec]:
+    """Ensure every developer-selected custom file appears on at least one agent
+    so Pre-Flight offers it for approval and agents receive it."""
+    if not custom_files or not agents:
+        return agents
+    existing_refs = {
+        (node.source_ref or "").strip()
+        for agent in agents
+        for node in agent.nodes
+        if node.source in ("codebase_file", "local_docs") and node.source_ref
+    }
+    missing = [path for path in custom_files if path not in existing_refs]
+    if not missing:
+        return agents
+    updated: list[AgentSpec] = []
+    for agent in agents:
+        if agent.parent_id is not None:
+            updated.append(agent)
+            continue
+        taken = {node.node_id for node in agent.nodes}
+        added: list[Node] = []
+        for path in missing:
+            slug = _dedupe_slug(sanitize_slug(f"custom-{path}"), taken)
+            taken.add(slug)
+            added.append(
+                Node(
+                    node_id=slug,
+                    topic=f"Custom file: {path}",
+                    source="codebase_file",
+                    source_ref=path,
+                    neighbors=[],
+                    required=True,
+                )
+            )
+        updated.append(agent.model_copy(update={"nodes": [*agent.nodes, *added]}))
+    return updated
+
+
 def _finish(
     parsed: PlannerOutput,
     project_root: Path,
@@ -1499,6 +1606,7 @@ def _finish(
     alternatives: dict[str, list[ServerSummary]] | None = None,
     own_rows: list[ServerSummary] | None = None,
     spec: TaskSpec | None = None,
+    custom_files: list[str] | None = None,
 ) -> DagBlueprint:
     # Pass 1: sanitize + dedup every node_id, keyed by the LLM's original
     # (untrusted) node_id string so pass 2 can remap parent_id/depends_on
@@ -1580,6 +1688,8 @@ def _finish(
     # dependencies write.
     # The capabilities are only for looking up: never stored with the plan.
     # Story 2.4: which capabilities are covered is worked out here, too.
+    if root_count == 1 and custom_files:
+        final_agents = _attach_custom_files(final_agents, custom_files)
     final_agents, uncovered = with_stories(final_agents, spec)
     plan = DagBlueprint.model_validate(
         parsed.model_copy(

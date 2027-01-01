@@ -3,7 +3,7 @@
 For one capability: ask Claude for a tool spec (`ask_spec`: one
 `messages.parse` call, plus one retry with the validation errors), write
 the server's files (`materialize`: `spec.json` and a copy of the fixed
-template as `server.py`, under `~/.claude-wrapper/servers/<plan>/<name>/`,
+template as `server.py`, under `~/.ai-agent-wrapper/servers/<plan>/<name>/`,
 never inside a project), start it locally and list its tools (`check`: no
 network call, as the API is called only when a tool is), and describe it as
 a `ServerSummary` with origin "custom".
@@ -165,7 +165,7 @@ def ask_spec(client: Any, model: str, request: CustomRequest) -> CustomSpec:
 
 def servers_root() -> Path:
     # Read per call: tests point HOME somewhere else.
-    return Path.home() / ".claude-wrapper" / SERVERS_DIR_NAME
+    return Path.home() / ".ai-agent-wrapper" / SERVERS_DIR_NAME
 
 
 def server_dir(plan_id: str, name: str) -> Path:
@@ -195,12 +195,12 @@ def _write(path: Path, data: bytes) -> None:
 
 
 class InsideProject(ValueError):
-    """The project folder holds `~/.claude-wrapper` (it is at or above it):
+    """The project folder holds `~/.ai-agent-wrapper` (it is at or above it):
     a custom server's files would be inside the project."""
 
 
 INSIDE_PROJECT = (
-    "your project folder contains ~/.claude-wrapper, where custom servers are kept, "
+    "your project folder contains ~/.ai-agent-wrapper, where custom servers are kept, "
     "so none can be built for it; choose a project folder inside your home folder instead"
 )
 

@@ -125,8 +125,20 @@ from engine.errors import (
     PushRefusedError,
 )
 from engine.apply_files import apply_files, list_changes, review_files
+from engine.quick_chat import (
+    ChatApplyRequest,
+    ChatApplyResult,
+    ChatRequest,
+    ChatReviewRequest,
+    ChatReviewResponse,
+    ProjectFilesResponse,
+    apply_chat_files,
+    list_selectable_files,
+    review_chat_reply,
+    stream_chat_reply,
+)
 from engine.git_state import current_branch
-from engine.push_run import preview_push, push_run
+from engine.push_run import preview_chat_push, preview_push, push_chat, push_run
 from engine.mirror import CHECKPOINT_TTL_SECONDS, Mirror
 from engine.models import (
     TERMINAL_STATUSES,
@@ -135,6 +147,7 @@ from engine.models import (
     PlannedBlueprint,
     PushPreview,
     PushRequest,
+    PushRequest as GitPushRequest,
     RunChanges,
     WrittenText,
     ResumePreview,
@@ -290,7 +303,7 @@ app.add_middleware(
 )
 
 # Story 1.5a: the project is the one the developer chose in the app, kept
-# in ~/.claude-wrapper/projects.json and resolved per request. There is no
+# in ~/.ai-agent-wrapper/projects.json and resolved per request. There is no
 # fallback to this app's own repo. CLAUDE_WRAPPER_CLAUDE_DIR (a `.claude/`
 # directory) still overrides it, for E2E runs against a live server and as
 # a manual override: when set, its parent is the project and the chooser is
@@ -334,11 +347,16 @@ RUN_EXECUTING_WARNINGS = {
     "Create the branch anyway?",
     "init": "A run is using this project. Agents that haven't started yet will see the new git repo. "
     "Create it anyway?",
+    "stash": "A run is using this project. Stashing changes will revert tracked edits on disk while it runs. "
+    "Stash anyway?",
+    "commit": "A run is using this project. Commit tracked changes anyway?",
 }
 RUN_UNKNOWN_WARNINGS = {
     "switch": "Can't check for running runs. Switch anyway?",
     "create": "Can't check for running runs. Create the branch anyway?",
     "init": "Can't check for running runs. Create the git repo anyway?",
+    "stash": "Can't check for running runs. Stash anyway?",
+    "commit": "Can't check for running runs. Commit anyway?",
 }
 
 
@@ -503,10 +521,13 @@ class DecomposeRequest(BaseModel):
     intent: str
     # Story 2.4: the spec the developer approved, when planning from one.
     spec: TaskSpec | None = None
+    # Developer-selected custom project files to include in planning and Pre-Flight.
+    extra_files: list[str] = Field(default_factory=list)
 
 
 class DraftSpecRequest(BaseModel):
     intent: str
+    extra_files: list[str] = Field(default_factory=list)
 
 
 @app.exception_handler(ProjectNotChosenError)
@@ -887,7 +908,13 @@ def draft_task_spec(
     """Story 2.4: a draft spec for the task, for the developer to edit and
     approve. One Claude call; nothing is stored or written."""
     try:
-        return draft_spec(payload.intent, claude_dir.parent.resolve(), client, model=model.model)
+        return draft_spec(
+            payload.intent,
+            claude_dir.parent.resolve(),
+            client,
+            model=model.model,
+            extra_files=payload.extra_files,
+        )
     except MetaPlannerLLMError as exc:
         message = model_rejection_message(exc.__cause__, model) if exc.__cause__ else None
         if message is None:
@@ -931,7 +958,7 @@ def decompose(
     FastMCP server: one more Claude call per server writes its tool spec
     (from the sanitised words only), and it is started locally to list its
     tools (no call to the service). Its files are kept under
-    `~/.claude-wrapper/servers/<plan_id>/` and removed when the plan
+    `~/.ai-agent-wrapper/servers/<plan_id>/` and removed when the plan
     expires.
 
     Story 2.4: with an approved `spec`, the agents are planned from it, and
@@ -993,6 +1020,7 @@ def decompose(
             build_custom=build_custom,
             custom_off=not settings.build_custom_servers,
             spec=spec,
+            extra_files=payload.extra_files,
         )
     except MetaPlannerLLMError as exc:
         custom_build.remove_plan(plan_id)
@@ -1882,7 +1910,7 @@ def read_app_settings() -> AppSettings:
 @app.put("/api/app-settings", response_model=AppSettings)
 def write_app_settings(payload: AppSettings) -> AppSettings:
     """Story 4.3a: save the app's own settings to
-    `~/.claude-wrapper/settings.json`, atomically. Story 4.4: a setting
+    `~/.ai-agent-wrapper/settings.json`, atomically. Story 4.4: a setting
     left out keeps its saved value."""
     return app_settings.update(payload.model_dump(include=payload.model_fields_set))
 
@@ -1918,7 +1946,7 @@ def read_llm_providers() -> ProvidersStatus:
 
 @app.put("/api/llm/providers/{provider_id}/key", response_model=ProvidersStatus)
 def save_llm_provider_key(provider_id: ProviderId, payload: SaveProviderKeyRequest) -> ProvidersStatus:
-    """Save an API key for `provider_id` in `~/.claude-wrapper/provider-keys.json`
+    """Save an API key for `provider_id` in `~/.ai-agent-wrapper/provider-keys.json`
     (0600 permissions). Takes effect immediately with no backend restart."""
     try:
         key_store.set_key(provider_id, payload.api_key)
@@ -1990,6 +2018,87 @@ def update_plan_models(
     estimated = estimate_plan(updated, project_root, model=model.model)
     update_plan(redis_client, plan_id, estimated)
     return PlannedBlueprint(**estimated.model_dump(), plan_id=plan_id)
+
+
+@app.get("/api/projects/files", response_model=ProjectFilesResponse)
+def get_project_files(claude_dir: Path = Depends(get_claude_dir)) -> ProjectFilesResponse:
+    """List selectable non-secret project files for custom-file context in
+    either Agentic workflow or Regular chat."""
+    return list_selectable_files(claude_dir.parent.resolve())
+
+
+@app.post("/api/chat/stream", response_class=StreamingResponse)
+def chat_stream(
+    payload: ChatRequest,
+    claude_dir: Path = Depends(get_claude_dir),
+    client_factory: AgentClientFactory = Depends(get_agent_client),
+    model: ResolvedModel = Depends(get_model),
+) -> StreamingResponse:
+    """Stream a direct multi-turn Regular Chat reply from the active AI model
+    as Server-Sent Events (`data: <json>\\n\\n`)."""
+    project_root = claude_dir.parent.resolve()
+
+    async def events():
+        async for event in stream_chat_reply(
+            request=payload,
+            project_root=project_root,
+            client_factory=client_factory,
+            model=model,
+        ):
+            yield f"data: {json.dumps(event)}\n\n"
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/api/chat/review", response_model=ChatReviewResponse)
+def chat_review(
+    payload: ChatReviewRequest,
+    claude_dir: Path = Depends(get_claude_dir),
+) -> ChatReviewResponse:
+    """Re-evaluate proposed files from a chat reply against current files on disk."""
+    return review_chat_reply(payload.reply_text, claude_dir.parent.resolve())
+
+
+@app.post("/api/chat/apply", response_model=ChatApplyResult)
+def chat_apply(
+    payload: ChatApplyRequest,
+    claude_dir: Path = Depends(get_claude_dir),
+) -> ChatApplyResult:
+    """Write developer-approved file changes from Regular Chat into the project."""
+    return apply_chat_files(claude_dir.parent.resolve(), payload.files)
+
+
+class ChatPushPreviewRequest(BaseModel):
+    files: list[str] = Field(default_factory=list)
+    task: str = ""
+
+
+class ChatPushRequest(GitPushRequest):
+    chat_files: list[str] = Field(default_factory=list)
+    task: str = ""
+
+
+@app.post("/api/chat/push/preview", response_model=PushPreview)
+def chat_push_preview(
+    payload: ChatPushPreviewRequest,
+    claude_dir: Path = Depends(get_claude_dir),
+) -> PushPreview:
+    """Preview pushing files written from Regular Chat to GitHub / a PR."""
+    return preview_chat_push(claude_dir.parent.resolve(), payload.files, task=payload.task)
+
+
+@app.post("/api/chat/push", response_model=PushPreview)
+def chat_push(
+    payload: ChatPushRequest,
+    claude_dir: Path = Depends(get_claude_dir),
+) -> PushPreview:
+    """Commit and push files written from Regular Chat (optionally opening or updating a PR)."""
+    paths = payload.chat_files or [f.path for f in payload.files]
+    return push_chat(claude_dir.parent.resolve(), paths, payload, task=payload.task)
 
 
 @app.post("/api/settings/apply")
@@ -2443,6 +2552,44 @@ def change_branch(payload: BranchRequest, redis_client: redis.Redis = Depends(ge
         git_ops.create_branch(root, payload.name)
     else:
         git_ops.switch_branch(root, payload.name)
+    return BranchChange(current=_current_view(), branches=git_ops.list_branches(root))
+
+
+class StashRequest(BaseModel):
+    message: str | None = None
+    confirm_running: bool = False
+
+
+class CommitTrackedRequest(BaseModel):
+    message: str
+    confirm_running: bool = False
+
+
+@app.post("/api/projects/stash", response_model=BranchChange)
+def stash_project_changes(
+    payload: StashRequest | None = None, redis_client: redis.Redis = Depends(get_redis)
+) -> BranchChange:
+    """Stash uncommitted changes to tracked files so the developer can switch
+    or create branches right from the branch drawer."""
+    _check_unlocked()
+    root = current_project_root()
+    if not (payload and payload.confirm_running):
+        _check_no_run(root, redis_client, "stash")
+    git_ops.stash_changes(root, payload.message if payload else None)
+    return BranchChange(current=_current_view(), branches=git_ops.list_branches(root))
+
+
+@app.post("/api/projects/commit", response_model=BranchChange)
+def commit_project_changes(
+    payload: CommitTrackedRequest, redis_client: redis.Redis = Depends(get_redis)
+) -> BranchChange:
+    """Commit uncommitted changes to tracked files (`git commit -a -m ...`)
+    right from the branch drawer."""
+    _check_unlocked()
+    root = current_project_root()
+    if not payload.confirm_running:
+        _check_no_run(root, redis_client, "commit")
+    git_ops.commit_tracked_changes(root, payload.message)
     return BranchChange(current=_current_view(), branches=git_ops.list_branches(root))
 
 

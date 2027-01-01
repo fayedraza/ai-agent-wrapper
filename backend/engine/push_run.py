@@ -719,3 +719,318 @@ def _push(mirror: Mirror, run_id: str, root: Path, request: PushRequest) -> Push
             logger.warning("could not record a failed push of run %s", run_id)
         raise
     return record
+
+
+# --- Quick Chat push (no Redis run required) -----------------------------
+
+
+class _MemoryMirror:
+    """Minimal in-memory Mirror stand-in for pushing files written from Regular Chat."""
+
+    def __init__(self) -> None:
+        self.record: PushRecord | None = None
+
+    def write_push(self, _run_id: str, record: PushRecord) -> None:
+        self.record = record
+
+
+def _uncommitted_chat_paths(root: Path) -> list[str]:
+    """Fallback when Regular Chat has no in-memory writtenPaths (e.g. after a page refresh):
+    list modified/untracked files in `root` that are safe to push."""
+    done = run_git(root, "status", "--porcelain", "-uall", "-z")
+    if done.returncode != 0 or not done.stdout:
+        return []
+    found: list[str] = []
+    entries = done.stdout.split("\0")
+    i = 0
+    while i < len(entries):
+        entry = entries[i]
+        i += 1
+        if len(entry) < 4:
+            continue
+        status = entry[:2]
+        path = entry[3:]
+        if "R" in status or "C" in status:
+            i += 1  # skip the original path in -z rename output
+        if "D" in status:
+            continue
+        if path_problem(path) is None:
+            found.append(path)
+    return found
+
+
+def _chat_files(root: Path, paths: list[str], has_commits: bool) -> list[PushFile]:
+    unique_paths = list(dict.fromkeys(p.strip() for p in paths if p and p.strip()))
+    if not unique_paths:
+        unique_paths = _uncommitted_chat_paths(root)
+    now: dict[str, bytes] = {}
+    for path in unique_paths:
+        if path_problem(path) is not None:
+            continue
+        data, problem = look(root, path)
+        if data is not None and problem is None:
+            now[path] = data
+    ignored = _paths(root, "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", *now) if now else set()
+    tracked = _paths(root, "ls-files", "-z", "--", *now) if now else set()
+    edited = set(now)
+    if now and has_commits:
+        edited = _paths(root, "diff", "--name-only", "--relative", "-z", "HEAD", "--", *now)
+    spelled = {p.casefold(): p for p in _paths(root, "ls-files", "-z")} if set(now) - tracked else {}
+    files: list[PushFile] = []
+    for path in unique_paths:
+        if path not in now:
+            note = "It isn't in the project any more, or can't be read."
+            files.append(PushFile(path=path, kind="written", can_push=False, ticked=False, notes=[note], hash=""))
+            continue
+        notes, can_push = [], True
+        if path in ignored:
+            can_push = False
+            notes.append("Git ignores this file (.gitignore), so it isn't pushed.")
+        elif path not in tracked and path.casefold() in spelled:
+            can_push = False
+            notes.append(f"Git knows this file as {spelled[path.casefold()]}. Commit it from your terminal.")
+        elif path in tracked and path not in edited:
+            can_push = False
+            notes.append("Already committed.")
+        secrets = _secrets(path, now[path])
+        files.append(
+            PushFile(
+                path=path,
+                kind="written",
+                can_push=can_push,
+                ticked=can_push,
+                notes=notes,
+                secrets=secrets if can_push else [],
+                hash=content_hash(now[path]),
+            )
+        )
+    return files
+
+
+def _suggested_chat_message(task: str) -> str:
+    clean = " ".join(SecretScanner().text(task).split())
+    if not clean:
+        return "Update files from AI Agent Wrapper chat"
+    if len(clean) <= 2000:
+        short = clean
+    else:
+        cut = clean[:1999].rsplit(" ", 1)[0].rstrip()
+        short = f"{cut or clean[:1999].rstrip()}…"
+    return f"Update files from AI Agent Wrapper chat\n\nTask: {short}"
+
+
+def preview_chat_push(
+    project_root: Path,
+    paths: list[str],
+    *,
+    task: str = "",
+    last: PushRecord | None = None,
+) -> PushPreview:
+    root = project_root.resolve()
+    preview = PushPreview(project_root=str(root), running=_pushing == "quick-chat", last=last)
+    if repo_root(root) is None:
+        run_git(root, "--version")
+        preview.not_a_repo = True
+        preview.problem = NOT_A_REPO
+        return preview
+    login, others, problem = github_cli.accounts()
+    preview.account = GitHubAccount(login=login, other_accounts=others, problem=problem)
+    preview.problem = _repo_problem(root)
+    preview.branch = _branch(root)
+    preview.has_commits = _has_commits(root)
+    preview.head = _head(root)
+    preview.remotes = _remotes(root)
+    if login is not None:
+        asked = [r for r in preview.remotes if r.github][:MAX_REMOTES_ASKED]
+
+        def _remote_meta(remote: PushRemote) -> tuple[bool | None, str | None, tuple[int, str, str] | None]:
+            slug = remote.github or ""
+            private, default = github_cli.repo_info(slug)
+            pr = None
+            if preview.branch and preview.branch != default:
+                pr = github_cli.open_pull_request(slug, preview.branch)
+            return private, default, pr
+
+        with ThreadPoolExecutor(max_workers=MAX_REMOTES_ASKED) as pool:
+            for remote, (private, default, pr) in zip(asked, pool.map(_remote_meta, asked), strict=True):
+                remote.private, remote.default_branch = private, default
+                if pr is not None:
+                    remote.open_pr_number, remote.open_pr_url, remote.open_pr_title = pr
+    preview.files = _chat_files(root, paths, preview.has_commits)
+    preview.suggested_repo = re.sub(r"[^A-Za-z0-9._-]+", "-", root.name).strip("-.") or "project"
+    clean_task = SecretScanner().text(task).strip()
+    slug = sanitize_slug(re.sub(r"[./\\]+", " ", clean_task))[:40].strip("-") if clean_task else "changes"
+    preview.suggested_branch = _free_branch(root, f"chat/{slug or 'changes'}")
+    preview.suggested_message = _suggested_chat_message(task)
+    return preview
+
+
+def _prepare_chat(
+    root: Path, paths: list[str], request: PushRequest
+) -> tuple[PushRecord, list[PushFile], str | None]:
+    if repo_root(root) is None:
+        raise PushRefusedError(NOT_A_REPO)
+    problem = _repo_problem(root)
+    if problem is not None:
+        raise PushRefusedError(problem)
+    if (request.new_repo is None) == (request.remote is None):
+        raise PushRefusedError("Choose where to push: a new repo or one of the project's remotes.")
+    if not request.message.strip() or "\0" in request.message:
+        raise PushRefusedError("Write a commit message.")
+    if (request.on_branch, request.head) != (_branch(root), _head(root)):
+        raise PushRefusedError(
+            "The project's branch or latest commit changed since you looked. Check it again, then confirm."
+        )
+    scanner = SecretScanner()
+    scanner.text(request.message)
+    if scanner.findings:
+        raise PushRefusedError(f"The commit message may contain a secret ({scanner.findings[0].kind}). Take it out first.")
+    has_commits = _has_commits(root)
+    chosen = _chosen(_chat_files(root, paths, has_commits), request)
+    record = PushRecord(
+        at=utc_now(),
+        message=request.message.strip(),
+        files=[file.path for file in chosen],
+        account=request.account,
+    )
+    same_branch = bool(request.same_branch and has_commits)
+    if request.same_branch and request.new_repo is not None:
+        raise PushRefusedError("Choose an existing remote to push to the current branch.")
+    if same_branch:
+        branch = None
+        record.branch = _branch(root)
+    else:
+        branch = _check_branch_name(root, request.branch or "") if has_commits else None
+
+    if request.new_repo is not None:
+        login, _, gh_problem = github_cli.accounts()
+        if login is None:
+            raise PushRefusedError(gh_problem or github_cli.GH_SIGNED_OUT)
+        if login != request.account:
+            raise PushRefusedError(f"The active GitHub account is now {login}. Check it, then confirm again.")
+        if not github_cli.REPO_NAME.fullmatch(request.new_repo) or request.new_repo in (".", ".."):
+            raise PushRefusedError("A repo name can have letters, digits, dots, dashes and underscores.")
+        if request.pull_request:
+            raise PushRefusedError("A new repo has nothing to open a pull request against yet.")
+        record.push_base = has_commits
+        return record, chosen, branch
+
+    remote = next((r for r in _remotes(root) if r.name == request.remote), None)
+    if remote is None:
+        raise PushRefusedError("That remote isn't in this project any more.")
+    if request.pull_request and (remote.github is None or (branch is None and not same_branch)):
+        raise PushRefusedError("A pull request needs a new branch and a remote on GitHub.")
+    if remote.github is not None and request.account is not None:
+        login, _, _ = github_cli.accounts()
+        if login != request.account:
+            raise PushRefusedError(
+                f"The active GitHub account changed from {request.account}. Check it, then confirm again."
+            )
+    if len(_push_urls(root, remote.name)) > 1:
+        raise PushRefusedError(
+            f"{remote.name} pushes to several addresses at once. Push from your terminal, or choose another remote."
+        )
+    try:
+        heads = _remote_heads(root, remote.name)
+    except GitError as exc:
+        raise PushRefusedError(str(exc)) from None
+    if heads and not has_commits:
+        raise PushRefusedError(
+            f"{remote.name} already has commits and this project has none, so they can't be joined. "
+            "Choose a new repo, or clone that one and run in it."
+        )
+    if branch is not None and branch in heads:
+        raise PushRefusedError(f"{remote.name} already has a branch named {branch}. Choose another name.")
+    if branch is not None:
+        _check_nesting(branch, heads)
+    if same_branch:
+        current_branch = _branch(root) or ""
+        default_branch = github_cli.repo_info(remote.github)[1] if remote.github else None
+        if default_branch and current_branch == default_branch:
+            raise PushRefusedError(
+                f"Can't push directly to the default branch {default_branch}. Push to a new branch instead."
+            )
+        if not default_branch and current_branch in ("main", "master") and current_branch in heads:
+            raise PushRefusedError(
+                f"Can't push directly to {current_branch}. Push to a new branch instead."
+            )
+        existing_pr = github_cli.open_pull_request(remote.github, current_branch) if remote.github else None
+        if existing_pr is not None:
+            record.pull_request_url = existing_pr[1]
+            wants_pr = False
+        elif request.pull_request:
+            if not heads:
+                raise PushRefusedError(
+                    "That repo is empty, so there is nothing to open a pull request against yet. Untick it to push anyway."
+                )
+            base = default_branch if default_branch in heads else None
+            if base is None:
+                raise PushRefusedError(
+                    f"No base branch was found on {remote.name} to open a pull request into. Untick it to push anyway."
+                )
+            record.pull_request_into = base
+            wants_pr = True
+        else:
+            wants_pr = False
+    else:
+        if request.pull_request and not heads:
+            raise PushRefusedError(
+                "That repo is empty, so there is nothing to open a pull request against yet. Untick it to push anyway."
+            )
+        if request.pull_request:
+            _, default = github_cli.repo_info(remote.github or "")
+            base = default if default in heads else record.base or _branch(root)
+            if base not in heads:
+                raise PushRefusedError(
+                    f"{base} isn't on {remote.name}, so a pull request has nothing to go into. Untick it to push anyway."
+                )
+            record.pull_request_into = base
+        wants_pr = request.pull_request
+    record.remote, record.remote_url = remote.name, remote.url
+    record.push_base = has_commits and not heads and "create" in record.steps
+    record.repo_url = f"https://github.com/{remote.github}" if remote.github else None
+    record.wants_pull_request = wants_pr
+    return record, chosen, branch
+
+
+def push_chat(
+    project_root: Path, paths: list[str], request: PushRequest, *, task: str = ""
+) -> PushPreview:
+    global _pushing
+    root = project_root.resolve()
+    if not _push_lock.acquire(blocking=False):
+        raise PushRefusedError(BUSY)
+    _pushing = "quick-chat"
+    pushed: PushRecord | None = None
+    try:
+        try:
+            if request.init:
+                init_repo(root)
+                return preview_chat_push(root, paths, task=task)
+            record, chosen, branch = _prepare_chat(root, paths, request)
+        except GitError as exc:
+            raise PushRefusedError(str(exc)) from exc
+
+        mirror = _MemoryMirror()
+        push = _Push(mirror, "quick-chat", root, record)  # type: ignore[arg-type]
+        push.save()
+        try:
+            if request.new_repo is not None:
+                push.create_and_connect(f"{request.account}/{request.new_repo}", request.private)
+            with apply_lock:
+                push.branch(branch)
+                push.commit(chosen)
+            push.finish()
+        except (GitError, OSError) as exc:
+            record.error = str(exc) if isinstance(exc, GitError) else f"The project couldn't be read: {exc.strerror or exc}."
+            push.save()
+            raise PushFailedError(record.error) from exc
+        pushed = record
+    finally:
+        _pushing = None
+        _push_lock.release()
+    try:
+        return preview_chat_push(root, paths, task=task, last=pushed)
+    except Exception:  # noqa: BLE001
+        logger.exception("could not read the project after pushing chat files")
+        return PushPreview(project_root=str(root), last=pushed)

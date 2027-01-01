@@ -26,7 +26,7 @@ interface ProviderPickerProps {
 }
 
 /** AI provider, model, API key & live connection tester backed by
- * `~/.claude-wrapper/settings.json`, `~/.claude-wrapper/provider-keys.json`
+ * `~/.ai-agent-wrapper/settings.json`, `~/.ai-agent-wrapper/provider-keys.json`
  * (0600), and `backend/.env`. */
 export default function ProviderPicker({ onSaved }: ProviderPickerProps) {
   const [status, setStatus] = useState<ProvidersStatus | null>(null);

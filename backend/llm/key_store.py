@@ -1,6 +1,6 @@
 """Local, user-private API key storage for AI providers.
 
-Keys entered in the Settings UI are saved in `~/.claude-wrapper/provider-keys.json`
+Keys entered in the Settings UI are saved in `~/.ai-agent-wrapper/provider-keys.json`
 with `0600` (owner read/write only) permissions, written atomically under a file
 lock. Keys take effect immediately without restarting the backend, are never
 committed to any project repository, and are never returned in full by the API.
@@ -29,7 +29,7 @@ class KeyStoreError(Exception):
 
 def keys_path() -> Path:
     # Resolved per call so tests isolating HOME never touch the real file.
-    return Path.home() / ".claude-wrapper" / "provider-keys.json"
+    return Path.home() / ".ai-agent-wrapper" / "provider-keys.json"
 
 
 @contextlib.contextmanager

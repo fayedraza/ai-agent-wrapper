@@ -1,4 +1,4 @@
-"""The app's own settings, kept in `~/.claude-wrapper/settings.json`
+"""The app's own settings, kept in `~/.ai-agent-wrapper/settings.json`
 (Story 4.3a): whether planning may search the public MCP Registry for a
 missing capability (on by default, developer decision 2026-12-21), and
 (Story 4.4) whether it may build custom MCP servers (on by default).
@@ -66,7 +66,7 @@ class AppSettings(BaseModel):
 
 def settings_path() -> Path:
     # Read per call: tests point HOME somewhere else.
-    return Path.home() / ".claude-wrapper" / "settings.json"
+    return Path.home() / ".ai-agent-wrapper" / "settings.json"
 
 
 @contextlib.contextmanager

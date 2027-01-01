@@ -46,7 +46,7 @@ const LOCAL_PREVIEW = {
   env_notes: [],
   method: 'cli',
   method_note: "Saved by Claude Code (claude mcp add-json), so an open Claude Code session won't undo it.",
-  backup_note: '~/.claude.json is backed up to ~/.claude-wrapper/backups first (the last 5 are kept). Like the file itself, the backups hold every key in it.',
+  backup_note: '~/.claude.json is backed up to ~/.ai-agent-wrapper/backups first (the last 5 are kept). Like the file itself, the backups hold every key in it.',
   warnings: [],
   hold_minutes: 30,
   expected_hash: 'hash-local',

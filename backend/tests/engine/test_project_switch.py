@@ -154,8 +154,8 @@ def test_resume_and_save_use_the_runs_project(api, fake_redis, two_projects) -> 
 
     saved = api.post(f"/api/runs/{run_id}/save", json={})
     assert saved.status_code == 200, saved.json()
-    assert (a / "claude-wrapper-output" / "index.md").exists()
-    assert not (b / "claude-wrapper-output").exists()
+    assert (a / "ai-agent-wrapper-output" / "index.md").exists()
+    assert not (b / "ai-agent-wrapper-output").exists()
 
 
 def test_runs_from_before_show_in_every_project(api, fake_redis, two_projects) -> None:
@@ -259,7 +259,7 @@ def test_legacy_runs_open_but_cannot_be_resumed_or_saved(api, fake_redis, two_pr
             "message": "This run is from before projects were recorded, so it can't be resumed or saved.",
             "node_id": None,
         }
-    assert not (two_projects[1] / "claude-wrapper-output").exists()
+    assert not (two_projects[1] / "ai-agent-wrapper-output").exists()
 
 
 def test_a_run_saved_only_on_disk_opens_once_its_project_is_chosen(api, fake_redis, two_projects) -> None:
