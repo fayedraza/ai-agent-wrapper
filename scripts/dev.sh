@@ -60,34 +60,45 @@ wait_for_http() {
 # ---- API key check ------------------------------------------------------
 
 check_api_key() {
-  if [[ -n "${ANTHROPIC_API_KEY:-}" ]]; then
-    echo "ANTHROPIC_API_KEY is set in the current shell -- using it."
+  local env_file="$BACKEND_DIR/.env"
+  local keys=(GEMINI_API_KEY GOOGLE_API_KEY ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY)
+  local found=()
+
+  for key in "${keys[@]}"; do
+    if [[ -n "${!key:-}" ]]; then
+      found+=("$key (shell)")
+    elif [[ -f "$env_file" ]] && grep -qE "^${key}=.+" "$env_file"; then
+      found+=("$key (backend/.env)")
+    fi
+  done
+
+  if (( ${#found[@]} > 0 )); then
+    echo "AI provider key(s) found: ${found[*]}"
     return 0
   fi
 
-  local env_file="$BACKEND_DIR/.env"
-  if [[ -f "$env_file" ]] && grep -qE '^ANTHROPIC_API_KEY=.+' "$env_file"; then
-    echo "ANTHROPIC_API_KEY found in backend/.env -- will load it via 'uv run --env-file'."
+  local provider="${LLM_PROVIDER:-}"
+  if [[ -z "$provider" && -f "$env_file" ]]; then
+    provider="$(grep -E '^LLM_PROVIDER=' "$env_file" | tail -n1 | cut -d= -f2- | tr -d '[:space:]' || true)"
+  fi
+  if [[ "$provider" == "ollama" || "$provider" == "openai_compatible" ]]; then
+    echo "Using $provider provider (no API key required)."
     return 0
   fi
 
   cat >&2 <<EOF
-error: ANTHROPIC_API_KEY is not set.
+warning: No AI provider API key found in the shell or backend/.env.
 
-The Settings Router (POST /api/settings/propose) calls Claude directly and
-will fail with a 502 settings.llm_error ("Could not resolve authentication
-method...") without it. Fix one of:
+You can still open the app (or use a local Ollama model), but hosted providers
+need an API key in backend/.env:
 
-  1. Add it to backend/.env:
-       cp backend/.env.example backend/.env   # if you haven't already
-       echo 'ANTHROPIC_API_KEY=sk-ant-...' >> backend/.env
-
-  2. Export it in your shell before running this script:
-       export ANTHROPIC_API_KEY=sk-ant-...
-
-  3. Or run 'ant auth login' instead (see "Get started" in README.md).
+  cp backend/.env.example backend/.env
+  echo 'GEMINI_API_KEY=...' >> backend/.env       # for Google Gemini
+  echo 'ANTHROPIC_API_KEY=...' >> backend/.env    # for Anthropic Claude
+  echo 'OPENAI_API_KEY=...' >> backend/.env       # for OpenAI
+  echo 'OPENROUTER_API_KEY=...' >> backend/.env   # for OpenRouter
 EOF
-  return 1
+  return 0
 }
 
 # ---- start ---------------------------------------------------------------

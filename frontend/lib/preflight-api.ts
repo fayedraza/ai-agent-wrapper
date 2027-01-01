@@ -54,6 +54,12 @@ export interface OtherServer {
   status: ServerStatus;
   /** Plain words, scrubbed of credentials. */
   reason: string | null;
+  /** True when a failed/unchecked configured remote server matches an official
+   * OAuth/token server (e.g. Notion) that can be connected right from Pre-Flight. */
+  can_sign_in?: boolean;
+  official_service?: string | null;
+  official_title?: string | null;
+  sign_in_hint?: string | null;
 }
 
 /** One file or MCP item an agent needs or could use. Identity is
@@ -283,6 +289,28 @@ export async function getPreflightChecklist(planId: string, signal?: AbortSignal
     throw new Error(await readErrorMessage(response, `Loading the access checklist failed (${response.status}).`));
   }
 
+  return (await response.json()) as PreflightChecklist;
+}
+
+/** Attach an official OAuth/token MCP server (e.g. Notion) to the stored plan
+ * right from Pre-Flight and return the updated checklist. */
+export async function connectPreflightServer(
+  planId: string,
+  service: string,
+  signal?: AbortSignal
+): Promise<PreflightChecklist> {
+  const response = await apiFetch(
+    `${API_BASE_URL}/api/preflight/connect-server`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ plan_id: planId, service }),
+    },
+    { signal, mutates: true }
+  );
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response, `Connecting ${service} failed (${response.status}).`));
+  }
   return (await response.json()) as PreflightChecklist;
 }
 

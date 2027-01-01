@@ -72,10 +72,11 @@ def normalize_model(raw: str) -> str | None:
 
 @dataclass(frozen=True)
 class ResolvedModel:
-    """A model id plus where it came from, for error messages."""
+    """A model id plus where it came from, and which provider serves it."""
 
     model: str
     source: str
+    provider: str = "anthropic"
 
 
 def _read(path: Path) -> dict:
@@ -210,14 +211,21 @@ def resolve_model(
 
 
 def model_rejection_message(exc: BaseException, resolved: ResolvedModel) -> str | None:
-    """A readable message when Claude rejected the configured model itself
-    (unknown model, or a 400 about the model), else `None`."""
-    rejected = isinstance(exc, anthropic.NotFoundError) or (
-        isinstance(exc, anthropic.BadRequestError) and "model" in str(exc).lower()
+    """A readable message when the AI provider rejected the configured model
+    itself (unknown model, or a 400 about the model), else `None`."""
+    from llm.errors import LLMBadRequestError, LLMNotFoundError
+
+    rejected = isinstance(exc, (anthropic.NotFoundError, LLMNotFoundError)) or (
+        isinstance(exc, (anthropic.BadRequestError, LLMBadRequestError)) and "model" in str(exc).lower()
     )
     if not rejected:
         return None
+    who = "Claude" if resolved.provider == "anthropic" else resolved.provider
+    if resolved.provider != "anthropic":
+        from llm.registry import provider_label
+
+        who = provider_label(resolved.provider)
     return (
-        f"Claude rejected the model {resolved.model!r} (configured in {resolved.source}). "
+        f"{who} rejected the model {resolved.model!r} (configured in {resolved.source}). "
         f"Set a model your account can use there, then try again. ({exc})"
     )

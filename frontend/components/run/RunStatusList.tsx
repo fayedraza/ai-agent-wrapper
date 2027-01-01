@@ -543,8 +543,9 @@ export default function RunStatusList({
   // only when no other panel is open. Otherwise the row shows its ring and
   // Decide or "? Question".
   const [knownPaused, setKnownPaused] = useState<string>("");
-  // Times files were written from this page: a push then starts afresh.
+  // Times files were written or saved from this page: a push then starts afresh.
   const [wrote, setWrote] = useState(0);
+  const [saved, setSaved] = useState(0);
   // The panel opened from outside itself (the pop-up, or "Next: push"). A
   // new number opens it afresh.
   const [opened, setOpened] = useState<{ panel: "files" | "push" | "save"; n: number } | null>(null);
@@ -690,7 +691,11 @@ export default function RunStatusList({
           </Link>
         </p>
       )}
-      {run && <p className="mt-space-2 break-words text-body font-semibold text-text1 dark:text-text1-dark">{run.intent}</p>}
+      {run && (
+        <p className="mt-space-2 min-w-0 whitespace-pre-wrap text-body font-semibold text-text1 [overflow-wrap:anywhere] dark:text-text1-dark">
+          {run.intent}
+        </p>
+      )}
       {run && !run.project_root && (
         <p data-testid="run-project" className="mt-space-1 text-small text-text2 dark:text-text2-dark">
           Project unknown
@@ -811,9 +816,9 @@ export default function RunStatusList({
               onPush={() => openPanel("push")}
             />
           )}
-          {(run.files_written || wrote > 0) && (
+          {(run.files_written || run.files_saved || wrote > 0 || saved > 0) && (
             <PushPanel
-              key={`push:${runId}:${wrote}:${startKey("push")}`}
+              key={`push:${runId}:${wrote}:${saved}:${startKey("push")}`}
               runId={runId}
               startOpen={opened?.panel === "push"}
             />
@@ -828,7 +833,13 @@ export default function RunStatusList({
               setGraphAgentId(agentId);
             }}
           />
-          <SavePanel key={`save:${runId}:${startKey("save")}`} runId={runId} startOpen={opened?.panel === "save"} />
+          <SavePanel
+            key={`save:${runId}:${startKey("save")}`}
+            runId={runId}
+            startOpen={opened?.panel === "save"}
+            onSaved={() => setSaved((n) => n + 1)}
+            onPush={() => openPanel("push")}
+          />
         </div>
       )}
       {run && popup === "shown" && (

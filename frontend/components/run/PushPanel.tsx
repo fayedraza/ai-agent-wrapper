@@ -34,10 +34,20 @@ interface Form {
   repo: string;
   isPrivate: boolean;
   branch: string;
+  /** Commit and push directly to the current non-default branch (e.g. an open PR). */
+  sameBranch: boolean;
   message: string;
   pullRequest: boolean;
   ticked: ReadonlySet<string>;
   anyway: ReadonlySet<string>;
+}
+
+function canUseSameBranch(preview: PushPreview, target: string): boolean {
+  if (target === NEW_REPO || !preview.has_commits || preview.made_branch !== null || !preview.branch) return false;
+  const remote = preview.remotes.find((r) => r.name === target);
+  if (!remote) return false;
+  if (remote.default_branch) return preview.branch !== remote.default_branch;
+  return preview.branch !== "main" && preview.branch !== "master";
 }
 
 function startForm(preview: PushPreview, before: Form | null): Form {
@@ -51,11 +61,16 @@ function startForm(preview: PushPreview, before: Form | null): Form {
       ? (preview.remotes.find((r) => r.name === last.remote)?.name ?? null)
       : null;
   const pushable = new Set(preview.files.filter((file) => file.can_push).map((file) => file.path));
+  const target = made ?? (known ? before.target : (preview.remotes[0]?.name ?? NEW_REPO));
+  const selectedRemote = preview.remotes.find((r) => r.name === target);
+  const allowSame = canUseSameBranch(preview, target);
+  const defaultSame = allowSame && Boolean(selectedRemote?.open_pr_url);
   return {
-    target: made ?? (known ? before.target : (preview.remotes[0]?.name ?? NEW_REPO)),
+    target,
     repo: before?.repo ?? preview.suggested_repo,
     isPrivate: before?.isPrivate ?? true,
     branch: before?.branch ?? preview.suggested_branch,
+    sameBranch: before !== null ? (allowSame && before.sameBranch) : defaultSame,
     message: before?.message ?? preview.suggested_message,
     // Into an existing repo, changes go through a pull request.
     pullRequest: before?.pullRequest ?? true,
@@ -332,15 +347,18 @@ export default function PushPanel({ runId, startOpen = false }: { runId: string;
     const { login, other_accounts: others, problem } = shown.account;
     const creating = values.target === NEW_REPO;
     const remote = shown.remotes.find((r) => r.name === values.target);
-    const newBranch = shown.has_commits && shown.made_branch === null;
-    const branch = shown.made_branch ?? (shown.has_commits ? values.branch.trim() : (shown.branch ?? ""));
+    const allowSameBranch = canUseSameBranch(shown, values.target);
+    const useSameBranch = allowSameBranch && values.sameBranch;
+    const existingPr = useSameBranch && remote?.open_pr_url ? remote : null;
+    const newBranch = shown.has_commits && shown.made_branch === null && !useSameBranch;
+    const branch = shown.made_branch ?? (useSameBranch ? (shown.branch ?? "") : shown.has_commits ? values.branch.trim() : (shown.branch ?? ""));
     const base = shown.branch;
     const into = remote?.default_branch ?? base;
     // Files of this run that would stay behind.
     const leftOut = shown.files.filter((file) => file.kind === "written" && file.can_push && !values.ticked.has(file.path));
     // Only right after making it: the repo is still empty.
     const alsoBase = creating && newBranch;
-    const canOpenPullRequest = !creating && !!remote?.github && login !== null && shown.has_commits;
+    const canOpenPullRequest = !creating && !!remote?.github && login !== null && shown.has_commits && !existingPr;
     const chosen = shown.files.filter((file) => file.can_push && values.ticked.has(file.path));
     const blocked = chosen.filter((file) => file.secrets.length > 0 && !values.anyway.has(file.path));
     const missing = creating && !login
@@ -420,7 +438,10 @@ export default function PushPanel({ runId, startOpen = false }: { runId: string;
                 type="radio"
                 name={`${id}-target`}
                 checked={values.target === r.name}
-                onChange={() => change({ target: r.name })}
+                onChange={() => {
+                  const nextAllow = canUseSameBranch(shown, r.name);
+                  change({ target: r.name, sameBranch: nextAllow && Boolean(r.open_pr_url) });
+                }}
                 className={CHECK}
               />
               <span className="break-all">
@@ -435,7 +456,7 @@ export default function PushPanel({ runId, startOpen = false }: { runId: string;
               name={`${id}-target`}
               checked={creating}
               disabled={login === null}
-              onChange={() => change({ target: NEW_REPO })}
+              onChange={() => change({ target: NEW_REPO, sameBranch: false })}
               className={CHECK}
             />
             <span>A new GitHub repo</span>
@@ -465,7 +486,58 @@ export default function PushPanel({ runId, startOpen = false }: { runId: string;
               {!values.isPrivate && <p className="mt-space-1 font-semibold">Anyone on the internet will be able to see it.</p>}
             </div>
           )}
-          {newBranch ? (
+          {allowSameBranch ? (
+            <div className="mt-space-3" data-testid="branch-mode-picker">
+              <p className="font-semibold">Branch</p>
+              <label className="mt-space-1 flex cursor-pointer items-start gap-space-2">
+                <input
+                  type="radio"
+                  name={`${id}-branch-mode`}
+                  checked={useSameBranch}
+                  onChange={() => change({ sameBranch: true })}
+                  className={CHECK}
+                />
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  {remote?.open_pr_url ? (
+                    <>
+                      Update existing PR #{remote.open_pr_number} on{" "}
+                      <span className="font-mono">{shown.branch}</span>
+                      {remote.open_pr_title && (
+                        <span className="block text-label text-text2 dark:text-text2-dark">
+                          {remote.open_pr_title}{" "}
+                          <a href={remote.open_pr_url} target="_blank" rel="noopener noreferrer" className={LINK}>
+                            View PR
+                          </a>
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      Push to current branch <span className="font-mono">{shown.branch}</span>
+                    </>
+                  )}
+                </span>
+              </label>
+              <label className="mt-space-1 flex cursor-pointer items-start gap-space-2">
+                <input
+                  type="radio"
+                  name={`${id}-branch-mode`}
+                  checked={!useSameBranch}
+                  onChange={() => change({ sameBranch: false })}
+                  className={CHECK}
+                />
+                <span>
+                  Create a new branch from <span className="font-mono">{shown.branch}</span>
+                </span>
+              </label>
+              {!useSameBranch && (
+                <label className="mt-space-2 block">
+                  New branch name
+                  <input value={values.branch} onChange={(e) => change({ branch: e.target.value })} className={FIELD} />
+                </label>
+              )}
+            </div>
+          ) : newBranch ? (
             <label className="mt-space-3 block">
               New branch, made from {shown.branch}
               <input value={values.branch} onChange={(e) => change({ branch: e.target.value })} className={FIELD} />
@@ -530,9 +602,18 @@ export default function PushPanel({ runId, startOpen = false }: { runId: string;
         {confirming ? (
           <div role="group" aria-label="Confirm push" className="mt-space-4">
             <p className="break-words">
-              Commit {count(chosen.length)} and push to branch {branch} of {place}
-              {visibility && ` (${visibility})`}
-              {values.pullRequest && canOpenPullRequest && `, then open a pull request into ${into}`}?
+              {existingPr ? (
+                <>
+                  Commit {count(chosen.length)} and push to existing PR #{existingPr.open_pr_number} on branch {branch} of {place}
+                  {visibility && ` (${visibility})`}?
+                </>
+              ) : (
+                <>
+                  Commit {count(chosen.length)} and push to branch {branch} of {place}
+                  {visibility && ` (${visibility})`}
+                  {values.pullRequest && canOpenPullRequest && `, then open a pull request into ${into}`}?
+                </>
+              )}
             </p>
             {alsoBase && <p className="mt-space-1">Your branch {base} goes too, as the new repo&apos;s main branch.</p>}
             {newBranch && <p className="mt-space-1">Your project then stays on {branch}.</p>}
@@ -550,6 +631,7 @@ export default function PushPanel({ runId, startOpen = false }: { runId: string;
                     on_branch: shown.branch,
                     head: shown.head,
                     branch: newBranch ? branch : null,
+                    ...(useSameBranch ? { same_branch: true } : {}),
                     message: values.message,
                     files: chosen.map(({ path, hash }) => ({ path, hash, push_anyway: values.anyway.has(path) })),
                     pull_request: values.pullRequest && canOpenPullRequest,

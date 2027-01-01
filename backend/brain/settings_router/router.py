@@ -45,7 +45,7 @@ _MAX_CONTEXT_CHARS = 60000
 _SKIP_DIR_NAMES = {".git", "node_modules", "__pycache__"}
 
 SYSTEM_PROMPT = """\
-You are the Settings Router for Claude Wrapper, a tool that manages a git-aware
+You are the Settings Router for AI Agent Wrapper, a tool that manages a git-aware
 `.claude/` control center (rules, instructions, settings, skills, commands,
 agent personas).
 

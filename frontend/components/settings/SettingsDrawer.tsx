@@ -10,10 +10,11 @@ import {
   type SettingAction,
 } from "@/lib/settings-api";
 import { isAbortError } from "@/lib/api-fetch";
-import { getAppSettings, saveAppSettings, type AppSettings } from "@/lib/app-settings-api";
+import { getAppSettings, saveAppSettings, type AppSettings, type ProvidersStatus } from "@/lib/app-settings-api";
 import ColorThemePicker from "./ColorThemePicker";
 import ConfigSummaryItem from "./ConfigSummaryItem";
 import ProposedChangeCard, { type ProposedChangeStatus } from "./ProposedChangeCard";
+import ProviderPicker from "./ProviderPicker";
 
 interface CardState {
   id: string;
@@ -46,7 +47,7 @@ type McpSettingsState =
   | { phase: "error"; message: string; settings: AppSettings | null }
   | { phase: "loaded"; settings: AppSettings; saving: boolean };
 
-type SwitchKey = keyof AppSettings;
+type SwitchKey = "registry_search" | "build_custom_servers";
 
 function withDefaults(settings: Partial<AppSettings>): AppSettings {
   return {
@@ -129,7 +130,10 @@ function McpSettings() {
     const next = { ...settings, [key]: !settings[key] };
     setState({ phase: "loaded", settings: next, saving: true });
     try {
-      const saved = await saveAppSettings(next);
+      const saved = await saveAppSettings({
+        registry_search: next.registry_search,
+        build_custom_servers: next.build_custom_servers,
+      });
       setState({ phase: "loaded", settings: withDefaults(saved), saving: false });
     } catch (error) {
       setState({ phase: "error", message: error instanceof Error ? error.message : "Saving failed.", settings });
@@ -158,9 +162,9 @@ function McpSettings() {
         label="Build custom servers"
         hint={
           <>
-            When a service has no official MCP server, or one of yours lacks a needed tool, planning asks Claude for a
+            When a service has no official MCP server, or one of yours lacks a needed tool, planning asks the AI for a
             tool spec for the service&apos;s API (only short service and tool words are sent) and runs it with a fixed
-            FastMCP server that ships with this app. Claude writes no code. You approve each one in Pre-Flight.
+            FastMCP server that ships with this app. The AI writes no code. You approve each one in Pre-Flight.
           </>
         }
         on={settings ? settings.build_custom_servers : null}
@@ -179,13 +183,14 @@ function McpSettings() {
 interface SettingsDrawerProps {
   open: boolean;
   onClose: () => void;
+  onProviderSaved?: (status: ProvidersStatus) => void;
 }
 
 const DIALOG_HEADING_ID = "settings-drawer-heading";
 const FOCUSABLE_SELECTOR = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
-/** Settings drawer (FR-1/FR-2): natural-language request box + proposed-change card list + approval gate. */
-export default function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
+/** Settings drawer (FR-1/FR-2): AI provider selector + natural-language request box + proposed-change card list + approval gate. */
+export default function SettingsDrawer({ open, onClose, onProviderSaved }: SettingsDrawerProps) {
   const [requestText, setRequestText] = useState("");
   const [requestState, setRequestState] = useState<RequestState>({ phase: "idle" });
   const [cards, setCards] = useState<CardState[]>([]);
@@ -402,7 +407,7 @@ export default function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
               <h1 id={DIALOG_HEADING_ID} className="text-heading-sm font-bold text-text1 dark:text-text1-dark">
                 Settings
               </h1>
-              <p className="text-small text-text2 dark:text-text2-dark">Project rules &amp; configuration</p>
+              <p className="text-small text-text2 dark:text-text2-dark">AI provider, project rules &amp; configuration</p>
             </div>
             <button
               type="button"
@@ -416,11 +421,13 @@ export default function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
         </div>
 
         <div className="flex-1 overflow-y-auto px-space-5 py-space-5">
+          <ProviderPicker onSaved={onProviderSaved} />
+
           <p className="mb-space-2 text-label font-bold uppercase tracking-wide text-text2 dark:text-text2-dark">
             Add a rule or preference
           </p>
           <p className="mb-space-3 text-small leading-relaxed text-text2 dark:text-text2-dark">
-            Describe it in plain language. Claude Wrapper figures out which{" "}
+            Describe it in plain language. AI Agent Wrapper figures out which{" "}
             <code className="rounded-[5px] bg-accent/10 px-[5px] py-[1px] font-mono text-[0.93em] text-text1 dark:text-text1-dark">
               .claude/
             </code>{" "}

@@ -53,16 +53,27 @@ import anthropic
 import httpx2
 
 from brain.claude_model import ResolvedModel, model_rejection_message
+from brain.meta_planner.decompose import list_project_paths
 from brain.meta_planner.flight_path import resolve_under_project
 from brain.meta_planner.models import AgentSpec, Node
 from brain.meta_planner.preflight import checklist_item
 from brain.meta_planner.prompt_limits import MAX_EMBEDDED_CHARS, MAX_FILE_CHARS
 from dynamic_tools.runtime import LIMIT_NOTE, ToolActivity, ToolBox, ToolUse, approved_servers, tool_prefix
+from llm.errors import (
+    LLMBadRequestError,
+    LLMConnectionError,
+    LLMError,
+    LLMPromptTooLongError,
+    LLMThinkingUnsupportedError,
+    LLMTimeoutError,
+    LLMTokenLimitError,
+)
+from llm.registry import provider_label
 
 from .stop import StopSignal
 
 # Makes a fresh async client for one call.
-AgentClientFactory = Callable[[], anthropic.AsyncAnthropic]
+AgentClientFactory = Callable[[], Any]
 
 # The model's maximum output, thinking included. A long build reply can use
 # most of it; a reply cut off at the limit fails rather than pass on half an
@@ -106,7 +117,7 @@ MAX_THINKING_CHARS = 4000
 INCOMPLETE_REPLY_MESSAGE = "Claude's reply ended before it was complete."
 
 SYSTEM_PROMPT = """\
-You are one agent in a multi-agent run planned by Claude Wrapper. You are \
+You are one agent in a multi-agent run planned by AI Agent Wrapper. You are \
 read-only on the project: you cannot write or edit its files or run \
 commands. Work from the material in the user message: the overall intent, \
 your own responsibility, results from the agents you depend on, and the \
@@ -144,6 +155,16 @@ with a short list of what the developer should check. A new project needs a \
 .gitignore that keeps secrets, caches and local data out. If you find a real \
 problem in another agent's work, name the file and the fix, so the agent \
 that finishes the run can act on it.
+
+When working in an existing project, check the Project file tree first and \
+wire your changes directly into the existing package, entry points, change \
+detectors, navigation/content links, config files, schemas, templates and CI \
+paths. NEVER invent a parallel top-level directory or duplicate package \
+alongside an existing one. Use the exact API wrappers, schemas and field \
+names from the approved files; if a file from the Project file tree is \
+missing from your Approved files and guessing its interface or schema would \
+risk broken code, stop with a trouble line (described below) naming the exact \
+path you need instead of guessing.
 
 If the user message lists your context nodes, report your progress through \
 them: each time you start working from one, write a line of its own, \
@@ -193,16 +214,24 @@ have edited project files."""
 FINISH_PROMPT = """\
 You run after the agents you depend on, and finish the run. The developer \
 already receives their files, so don't repeat or summarize them. Instead:
-1. Compare the design, the imports, the entry points and the instructions \
-with the list of files already proposed. Write every file they rely on that \
-nobody proposed, each as a complete file.
-2. Go through the problems the other agents reported. For each one that \
-would make the result fail, be insecure or give wrong answers, propose a \
-complete corrected version of the file, if you were shown all of it. On the \
-line just before its `@@file:` line, write `@@why: <reason>`: one plain \
-sentence saying what was wrong with the earlier version and what yours \
-changes. The developer sees it next to the version you replace.
-3. End with a short list: what you added, what you corrected and why, what \
+1. Check packaging, wiring and entry points against the Project file tree \
+and the list of files already proposed: verify every new code file lives \
+inside the real packaged source tree (never a parallel/unwired top-level \
+folder), and that existing entry points, change detectors, navigation/links, \
+config files, schemas and CI paths are actually updated to use it. Write \
+every missing file they rely on, each as a complete file.
+2. Check cross-agent contracts: verify exact field names, file paths, config \
+keys, schemas, templates and sample data files match across every agent's \
+output, and verify that tests actually import and exercise the new code \
+paths through the repo's real entry points and stubs.
+3. Go through every wiring gap, contract mismatch or problem the other \
+agents reported. For each one that would make the result fail, be ignored by \
+CI, be insecure or give wrong answers, propose a complete corrected version \
+of the file, if you were shown all of it. On the line just before its \
+`@@file:` line, write `@@why: <reason>`: one plain sentence saying what was \
+wrong with the earlier version and what yours changes. The developer sees it \
+next to the version you replace.
+4. End with a short list: what you added, what you corrected and why, what \
 is still open, and how to try the result."""
 
 logger = logging.getLogger(__name__)
@@ -782,13 +811,84 @@ def _flight_path_part(agent: AgentSpec) -> str | None:
     )
 
 
-def _claude_facts(model: str) -> str:
+def _model_facts(model: str, provider: str = "anthropic") -> str | None:
     """What agents otherwise get wrong from memory when the code they
-    propose calls Claude: this run's own model is one that works today."""
+    propose calls the same AI API: this run's own model is one that works today."""
+    lower = model.lower()
+    if provider == "anthropic" or "claude" in lower:
+        return (
+            f"If code you propose calls Claude, use `{model}` as the default model id: it is the one answering now. Current "
+            "models refuse `temperature`, `top_p` and `top_k`, and several refuse a forced tool call (`tool_choice` of type "
+            "`tool` or `any`): leave them out, and for JSON use structured outputs (`output_config.format`)."
+        )
+    if provider == "gemini" or "gemini" in lower:
+        return (
+            f"If code you propose calls Google Gemini, use the `google-genai` SDK (`from google import genai`) and "
+            f"`{model}` as the default model id: it is the one answering now."
+        )
+    return None
+
+
+def _provider_actor(model: ResolvedModel) -> str:
+    """Readable provider name for error messages (keeps 'Claude' for Anthropic)."""
+    return "Claude" if model.provider == "anthropic" else provider_label(model.provider)
+
+
+# Most repo paths included in an agent's read-only project file tree.
+MAX_AGENT_TREE_PATHS = 400
+MAX_AGENT_TREE_CHARS = 12_000
+
+
+def _rejected_file_paths(agent: AgentSpec, project_root: Path) -> set[str]:
+    """Relative POSIX paths of file nodes the developer rejected/unticked in
+    Pre-Flight so not even their filenames appear in the project file tree."""
+    rejected: set[str] = set()
+    root = project_root.resolve()
+    candidates = list(agent.excluded_paths)
+    for node in agent.nodes:
+        if node.required:
+            continue
+        item = checklist_item(node)
+        if item is not None and item[0] == "file" and item[1]:
+            candidates.append(item[1])
+    for target in candidates:
+        raw = target.strip().lstrip("./")
+        if raw:
+            rejected.add(raw)
+        resolved = resolve_under_project(project_root, target)
+        if resolved is not None:
+            try:
+                rejected.add(resolved.resolve().relative_to(root).as_posix())
+            except ValueError:
+                pass
+    return rejected
+
+
+def _project_tree_part(project_root: Path, excluded: set[str] | None = None) -> str | None:
+    """Read-only path listing of existing files in `project_root` (no
+    contents, no secret paths, and never any file the developer rejected in
+    Pre-Flight), so agents always know the repo layout and never invent
+    parallel top-level directories."""
+    paths, omitted = list_project_paths(project_root, max_paths=MAX_AGENT_TREE_PATHS)
+    if excluded:
+        paths = [rel for rel in paths if rel not in excluded]
+    if not paths:
+        return None
+    lines: list[str] = []
+    used = 0
+    for index, rel in enumerate(paths):
+        line = f"- {rel}"
+        if used + len(line) + 1 > MAX_AGENT_TREE_CHARS:
+            omitted += len(paths) - index
+            break
+        lines.append(line)
+        used += len(line) + 1
+    if omitted > 0:
+        lines.append(f"...({omitted} more paths not shown)")
     return (
-        f"If code you propose calls Claude, use `{model}` as the default model id: it is the one answering now. Current "
-        "models refuse `temperature`, `top_p` and `top_k`, and several refuse a forced tool call (`tool_choice` of type "
-        "`tool` or `any`): leave them out, and for JSON use structured outputs (`output_config.format`)."
+        "Project file tree (read-only list of existing paths in this repo; "
+        "only files under Approved files below have their contents included):\n"
+        + fence("\n".join(lines))
     )
 
 
@@ -801,9 +901,11 @@ def build_user_message(
     activity: ToolActivity | None = None,
     unavailable: Mapping[tuple[str, str], str] | None = None,
     finished: Mapping[str, str] | None = None,
+    brief: str | None = None,
 ) -> str:
     """`finished` is every result so far, not only the agent's own
-    dependencies: only the names of the files in them are passed on."""
+    dependencies: only the names of the files in them are passed on.
+    `brief` is the approved spec and the agent's story (Story 2.4)."""
     budget = _Budget(MAX_EMBEDDED_CHARS)
     parts = [
         f"Overall intent:\n{intent}",
@@ -811,6 +913,8 @@ def build_user_message(
         + (f"Your kind of work: {agent.task_type}\n" if agent.task_type else "")
         + f"Your responsibility:\n{agent.responsibility}",
     ]
+    if brief:
+        parts.append(brief)
     if dependency_results:
         fitted = _fit_results(dependency_results)
         deps = "\n\n".join(_embed(dep_id, result, budget) for dep_id, result in fitted.items())
@@ -818,6 +922,9 @@ def build_user_message(
     proposed = _proposed_part({**(finished or {}), **dependency_results})
     if proposed:
         parts.append(proposed)
+    tree = _project_tree_part(project_root, excluded=_rejected_file_paths(agent, project_root))
+    if tree:
+        parts.append(tree)
 
     rendered_files: list[str] = []
     for node in agent.nodes:
@@ -1003,6 +1110,7 @@ def call_agent(
     session: AgentSession | None = None,
     finished: Mapping[str, str] | None = None,
     open_question: str | None = None,
+    brief: str | None = None,
 ) -> AgentOutcome:
     """Make one Claude call for the agent: a tool-use loop when it has
     approved MCP servers (Story 4.1b). Raises `AgentStopped` when `stop`
@@ -1022,7 +1130,8 @@ def call_agent(
     `session` is what stays the same across the agent's calls: pass the
     same one to every call of one agent. `open_question` is a question the
     developer replied to without deciding: a reply that finishes without
-    asking raises `AgentQuestion` with it again, never an outcome.
+    asking raises `AgentQuestion` with it again, never an outcome. `brief`
+    is the approved spec and the agent's story, if there is one.
 
     Text is returned (and carried by `AgentPause`) with a trailing
     newline if the reply stopped at the end of a line; `join_text` joins
@@ -1042,6 +1151,7 @@ def call_agent(
         thinking=thinking,
         session=session or AgentSession(),
         finished=finished or {},
+        brief=brief,
     )
     spent = call.spent
 
@@ -1060,6 +1170,11 @@ def call_agent(
     def failed(message: str) -> AgentCallError:
         return AgentCallError(message, spent.input_tokens, spent.output_tokens, estimated=True)
 
+    who = _provider_actor(model)
+    dropped_msg = DROPPED_MESSAGE if who == "Claude" else f"Connection to {who} dropped before the reply finished."
+    unreachable_msg = UNREACHABLE_MESSAGE if who == "Claude" else f"Couldn't reach {who}."
+    incomplete_msg = INCOMPLETE_REPLY_MESSAGE if who == "Claude" else f"{who}'s reply ended before it was complete."
+
     try:
         response = asyncio.run(call.run())
     except _CallTooLong as exc:
@@ -1069,21 +1184,22 @@ def call_agent(
         raise trouble(
             f"The conversation grew too long for the model after {count} tool call{'' if count == 1 else 's'}."
         ) from exc
-    except (TimeoutError, anthropic.APITimeoutError, httpx2.TimeoutException) as exc:
-        raise trouble(f"Claude did not finish one reply within {REQUEST_TIMEOUT_SECONDS / 60:.0f} minutes.") from exc
-    except anthropic.APIConnectionError as exc:
-        raise trouble(DROPPED_MESSAGE if spent.text or spent.input_tokens else UNREACHABLE_MESSAGE) from exc
+    except (TimeoutError, anthropic.APITimeoutError, LLMTimeoutError, httpx2.TimeoutException) as exc:
+        raise trouble(f"{who} did not finish one reply within {REQUEST_TIMEOUT_SECONDS / 60:.0f} minutes.") from exc
+    except (anthropic.APIConnectionError, LLMConnectionError) as exc:
+        raise trouble(dropped_msg if spent.text or spent.input_tokens else unreachable_msg) from exc
     except _IncompleteReply as exc:
-        raise trouble(INCOMPLETE_REPLY_MESSAGE) from exc
+        raise trouble(incomplete_msg) from exc
     except TypeError as exc:
         # The SDK raises a bare TypeError when no credentials resolve.
         raise AgentCallError(str(exc)) from exc
-    except anthropic.AnthropicError as exc:
-        raise failed(model_rejection_message(exc, model) or _readable(exc)) from exc
+    except (anthropic.AnthropicError, LLMError) as exc:
+        readable = _readable(exc) if isinstance(exc, anthropic.AnthropicError) else str(exc)
+        raise failed(model_rejection_message(exc, model) or readable) from exc
     except httpx2.TransportError as exc:
         # Not retried: the SDK already retries until the reply starts, and
         # after that a retry would pay for the whole reply again.
-        raise trouble(DROPPED_MESSAGE if spent.text or spent.input_tokens else UNREACHABLE_MESSAGE) from exc
+        raise trouble(dropped_msg if spent.text or spent.input_tokens else unreachable_msg) from exc
 
     marks = call.markers
     last = _text_of(response, upto_pause=marks.paused, prefix=call.prefix_now)
@@ -1108,11 +1224,11 @@ def call_agent(
     if stop_reason == "max_tokens":
         problem = f"{TRUNCATED_REPLY_MESSAGE} ({call.request['max_tokens']} tokens)."
     elif stop_reason is None:
-        # The stream closed cleanly but Claude never said it was done.
-        problem = INCOMPLETE_REPLY_MESSAGE
+        # The stream closed cleanly but the provider never said it was done.
+        problem = incomplete_msg
         output_tokens = max(output_tokens, call.base[1] + len(last.strip()) // CHARS_PER_TOKEN)
     elif not text.strip():
-        problem = f"Claude returned no text (stop reason: {stop_reason})"
+        problem = f"{who} returned no text (stop reason: {stop_reason})"
     if problem is not None:
         raise AgentTrouble(
             problem,
@@ -1177,6 +1293,8 @@ class _Call:
     session: AgentSession
     # Every result so far in the run, for the names of their files.
     finished: Mapping[str, str] = field(default_factory=dict)
+    # The approved spec and the agent's story (Story 2.4).
+    brief: str | None = None
     spent: _Spent = field(default_factory=_Spent)
     request: dict[str, Any] = field(default_factory=dict)
     # Tool rounds completed in this call: assistant and user messages.
@@ -1262,6 +1380,7 @@ class _Call:
                 activity=activity if box is not None else None,
                 unavailable=unavailable,
                 finished=self.finished,
+                brief=self.brief,
             )
         elif self.continuation:
             # The task message stays as first sent; what changed since goes
@@ -1296,7 +1415,10 @@ class _Call:
             self.request["thinking"] = dict(THINKING)
 
     def _system_parts(self, tools: bool) -> list[str]:
-        parts = [SYSTEM_PROMPT, _claude_facts(self.model.model)]
+        parts = [SYSTEM_PROMPT]
+        facts = _model_facts(self.model.model, self.model.provider)
+        if facts:
+            parts.append(facts)
         if tools:
             parts.append(TOOLS_PROMPT)
         if self.agent.task_type == "coordinate" and self.agent.depends_on:
@@ -1310,10 +1432,25 @@ class _Call:
         while True:
             try:
                 return await _stream_reply(self)
-            except (anthropic.BadRequestError, anthropic.RequestTooLargeError) as exc:
-                if _prompt_too_long(exc):
+            except LLMPromptTooLongError as exc:
+                raise _PromptTooLong from exc
+            except LLMTokenLimitError as exc:
+                if not retried_limit and exc.max_allowed and exc.max_allowed < self.request["max_tokens"]:
+                    retried_limit = True
+                    self.request["max_tokens"] = exc.max_allowed
+                else:
+                    raise
+            except LLMThinkingUnsupportedError:
+                if not retried_thinking and not self.rounds and "thinking" in self.request:
+                    retried_thinking = True
+                    del self.request["thinking"]
+                    self.thinking_available = False
+                else:
+                    raise
+            except (anthropic.BadRequestError, anthropic.RequestTooLargeError, LLMBadRequestError) as exc:
+                if isinstance(exc, anthropic.APIStatusError) and _prompt_too_long(exc):
                     raise _PromptTooLong from exc
-                if not isinstance(exc, anthropic.BadRequestError):
+                if isinstance(exc, anthropic.RequestTooLargeError):
                     raise
                 # Nothing was generated or billed. A model with a smaller
                 # maximum says what it is; use that. A model that can't
@@ -1323,7 +1460,7 @@ class _Call:
                 if not retried_limit and limit is not None and int(limit.group(1)) < self.request["max_tokens"]:
                     retried_limit = True
                     self.request["max_tokens"] = int(limit.group(1))
-                elif not retried_thinking and not self.rounds and "thinking" in self.request and _about_thinking(exc):
+                elif not retried_thinking and not self.rounds and "thinking" in self.request and "thinking" in str(exc).lower():
                     retried_thinking = True
                     del self.request["thinking"]
                     self.thinking_available = False

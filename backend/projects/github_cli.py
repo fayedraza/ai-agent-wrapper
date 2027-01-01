@@ -98,6 +98,41 @@ def repo_info(slug: str) -> tuple[bool | None, str | None]:
     return private if isinstance(private, bool) else None, branch or None
 
 
+def open_pull_request(slug: str, branch: str) -> tuple[int, str, str] | None:
+    """`(number, url, title)` of an open PR on `slug` for `branch`, or None."""
+    if not slug or not branch:
+        return None
+    try:
+        done = _gh(
+            "pr",
+            "list",
+            "--repo",
+            slug,
+            "--head",
+            branch,
+            "--state",
+            "open",
+            "--json",
+            "number,url,title",
+            "--limit",
+            "1",
+            timeout=STATUS_TIMEOUT,
+        )
+        items = json.loads(done.stdout) if done.returncode == 0 else []
+    except (GitError, ValueError):
+        return None
+    if not isinstance(items, list) or not items:
+        return None
+    first = items[0]
+    if not isinstance(first, dict):
+        return None
+    number, url = first.get("number"), first.get("url")
+    title = first.get("title") or ""
+    if isinstance(number, int) and isinstance(url, str) and url.startswith("https://"):
+        return number, url, str(title)
+    return None
+
+
 def create_repo(slug: str, *, private: bool) -> None:
     done = _gh("repo", "create", slug, "--private" if private else "--public")
     if done.returncode != 0:

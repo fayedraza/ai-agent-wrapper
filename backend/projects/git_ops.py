@@ -349,7 +349,7 @@ def clone_target(parent_raw: str, name: str) -> Path:
     parent = check_project(parent_raw)
     target = parent / check_folder_name(name)
     if is_app_repo(target):
-        raise ProjectPathError("That is inside Claude Wrapper's own folder. Choose another place.")
+        raise ProjectPathError("That is inside AI Agent Wrapper's own folder. Choose another place.")
     return target
 
 

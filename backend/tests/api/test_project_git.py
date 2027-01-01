@@ -236,7 +236,7 @@ def test_a_clone_inside_the_app_repo_is_refused(client: TestClient) -> None:
 
     inside = clone(client, "https://github.com/a/b.git", APP_ROOT / "backend", "b")
     assert inside.status_code == 400
-    assert "Claude Wrapper's own folder" in inside.json()["message"]
+    assert "AI Agent Wrapper's own folder" in inside.json()["message"]
 
 
 def test_a_home_parent_is_fine_but_a_broad_result_needs_a_confirm(

@@ -143,7 +143,7 @@ test.describe('Drawn context graph', () => {
     await expect(drawn(page, 'n1')).toContainText('Codebase file');
     await expect(drawn(page, 'n3')).toContainText('MCP server');
     await expect(drawn(page, 'docs')).toContainText('Local docs');
-    await expect(drawn(page, 'n2')).toContainText('Claude context');
+    await expect(drawn(page, 'n2')).toContainText('AI context');
     await expect(drawn(page, 'n1')).toContainText('Not reached yet');
     await expect(plane(page)).toHaveCount(0);
     await expect(panel(page).locator('.react-flow__edge-route.is-upcoming')).toHaveCount(2);

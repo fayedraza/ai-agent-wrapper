@@ -3,8 +3,8 @@ import { THEME_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Claude Wrapper",
-  description: "AI agent orchestration and hand-off, replacing the terminal.",
+  title: "AI Agent Wrapper",
+  description: "Multi-provider AI agent orchestration and hand-off, replacing the terminal.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

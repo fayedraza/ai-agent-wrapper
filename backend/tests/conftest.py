@@ -212,7 +212,18 @@ def _isolate_claude_config(tmp_path_factory, monkeypatch) -> None:
     Claude Code managed settings."""
     import brain.claude_model as claude_model
 
-    for name in ("ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_MODEL", "CLAUDE_CONFIG_DIR"):
+    for name in (
+        "ANTHROPIC_MODEL",
+        "ANTHROPIC_DEFAULT_MODEL",
+        "CLAUDE_CONFIG_DIR",
+        "LLM_PROVIDER",
+        "LLM_MODEL",
+        "LLM_BASE_URL",
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+        "OPENAI_API_KEY",
+        "OPENROUTER_API_KEY",
+    ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
     no_managed = tmp_path_factory.mktemp("no-managed-settings")

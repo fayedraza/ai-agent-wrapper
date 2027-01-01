@@ -29,7 +29,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import anthropic
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
+
+from llm.errors import LLMError
 
 from brain.claude_model import DEFAULT_MODEL
 from brain.settings_router.router import sanitize_slug
@@ -51,9 +53,12 @@ from .models import (
     PlannerReply,
     ServiceChoice,
     ServiceMention,
+    SpecPlannerReply,
+    TaskSpec,
     planner_output_from_reply,
 )
 from .secret_files import is_secret_path
+from .spec_text import render_spec, with_stories
 
 logger = logging.getLogger(__name__)
 
@@ -63,19 +68,60 @@ logger = logging.getLogger(__name__)
 # into an unparseable 502. 16000 is the safe ceiling for a non-streaming
 # `messages.parse` call; going higher requires switching to streaming.
 MAX_TOKENS = 16000
+# Story 2.4: a plan from a spec also holds each agent's story and criteria.
+# Just under what the SDK allows without streaming (about 21,300).
+SPEC_PLAN_MAX_TOKENS = 21000
 
 # Bound how much of the project root is fed to the decomposer per file and
 # overall, so a large codebase can't blow the context window -- same
 # thresholds as the Settings Router's .claude/ context read.
 _MAX_CHARS_PER_FILE = 4000
 _MAX_CONTEXT_CHARS = 60000
-_SKIP_DIR_NAMES = {".git", ".claude", "node_modules", "__pycache__", ".venv", "venv", "claude-wrapper-output"}
+_MAX_TREE_PATHS = 500
+_SKIP_DIR_NAMES = {
+    ".git",
+    ".claude",
+    "node_modules",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "claude-wrapper-output",
+    ".next",
+    "dist",
+    "build",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".mypy_cache",
+    "coverage",
+    "test-results",
+    "playwright-report",
+}
 # Story 4.1a: `.mcp.json` can carry tokens, so it is never in the snapshot;
 # the planner gets its servers' names and tools instead.
 _SKIP_FILE_NAMES = {".mcp.json"}
 
+_MANIFEST_NAMES = frozenset(
+    {
+        "pyproject.toml",
+        "package.json",
+        "cargo.toml",
+        "go.mod",
+        "makefile",
+        "dockerfile",
+        "docker-compose.yml",
+        "docker-compose.yaml",
+        "readme.md",
+        "setup.py",
+        "setup.cfg",
+    }
+)
+_MANIFEST_DIRS = frozenset({"config", "schema", "schemas", "templates", ".github"})
+_SOURCE_EXTS = frozenset(
+    {".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".go", ".rs", ".java", ".kt", ".rb", ".sql", ".sh", ".css", ".html", ".svelte", ".vue"}
+)
+
 SYSTEM_PROMPT = """\
-You are the Meta-Planner for Claude Wrapper, a tool that runs a main
+You are the Meta-Planner for AI Agent Wrapper, a tool that runs a main
 orchestrator agent plus subagents against a project to accomplish a
 developer's plain-language task.
 
@@ -125,6 +171,22 @@ Rules:
   service or AI model, packaging, and a .gitignore. Name those parts in the
   responsibilities, and don't leave any to be found missing at the end. When
   a "plan" agent designs the structure, every "build" agent depends on it.
+- When extending an existing codebase (the Project file tree shows existing
+  source/config files):
+  - Read the packaging, config, schema, CI workflow, and entry-point files
+    first (e.g. pyproject.toml, package.json, .github/workflows/*, config/*,
+    schema/*, existing source package) and wire every new feature directly
+    into the existing package, entry points, change detectors, navigation/
+    links, and schemas. NEVER invent a parallel top-level directory or
+    duplicate package alongside an existing one.
+  - Attach the exact existing files each agent needs to read or edit
+    (packaging, config, schemas, entry points, existing API wrappers, and
+    existing tests/fixtures) as required "codebase_file" nodes so agents
+    never guess file layouts, API calls, or field names.
+  - Whenever the project already has tests (or the task adds non-trivial
+    logic), always include a "test" agent that reads existing test files/
+    fixtures and adds tests exercising the new feature through the repo's
+    real entry points and stubs.
 - A "test" agent's tests must also cover the entry point and the code that
   calls outside services, using the real client library against a stand-in
   for the network.
@@ -207,6 +269,31 @@ work.
 """
 
 
+# Added to the system prompt when planning from an approved spec (Story 2.4).
+SPEC_RULES = """
+The user message also has the spec the developer approved for this task. It
+settles what to build: plan agents that together deliver every capability in
+it, within its constraints, and nothing it lists as not part of the task.
+Where the intent and the spec differ, follow the spec.
+
+For every agent, also write:
+- `story`: 2 to 4 sentences on what it delivers and for whom, and which
+  constraints and decisions of the spec bear on it. The agent sees the whole
+  spec too, so don't copy it.
+- `acceptance_criteria`: 2 to 5 checks that its own work is done, each one
+  "Given ..., when ..., then ..." sentence that someone reading the work can
+  decide. They follow from the success of the capabilities it covers.
+- `covers`: the ids (such as "CAP-1") of the capabilities its work delivers.
+  Several agents may cover one. An agent that only tests, reviews, documents
+  or combines others' work covers none, unless the capability asks for
+  exactly that work.
+
+For each entry under "Not decided yet", make exactly one agent responsible
+for asking the developer, say so in its responsibility and story, and make
+every agent that needs the answer depend on it.
+"""
+
+
 class MetaPlannerValidationError(ValueError):
     """The submitted intent is blank or whitespace-only. No LLM call is made."""
 
@@ -216,22 +303,12 @@ class MetaPlannerLLMError(anthropic.AnthropicError):
     returned no parseable structured output."""
 
 
-def _read_project_context(project_root: Path) -> str:
-    """Read a bounded snapshot of the project root as decomposition context.
-
-    Skips `.claude/`, `.git/`, and common build/dependency directories, plus
-    well-known secret-bearing filenames (`.env`, `*.pem`, `id_rsa*`, etc.,
-    case-insensitive) and anything under a secret directory (`.ssh/`,
-    `.aws/`, `.gnupg/`) -- see `secret_files.py` -- so credentials are never sent to Claude's
-    API as decomposition context. If nothing else exists, says so explicitly
-    so the LLM scopes agents for a greenfield/new codebase rather than
-    assuming existing code.
-    """
+def list_project_paths(project_root: Path, *, max_paths: int = _MAX_TREE_PATHS) -> tuple[list[str], int]:
+    """Return `(shown_paths, omitted_count)` for non-secret, non-ignored files
+    in `project_root`, sorted alphabetically."""
     if not project_root.exists():
-        return "(project root does not exist yet -- treat this as a new, empty codebase.)"
-
-    chunks: list[str] = []
-    total_chars = 0
+        return [], 0
+    paths: list[str] = []
     for path in sorted(project_root.rglob("*")):
         if not path.is_file():
             continue
@@ -242,22 +319,89 @@ def _read_project_context(project_root: Path) -> str:
         relative = path.relative_to(project_root).as_posix()
         if is_secret_path(relative):
             continue
+        paths.append(relative)
+    if len(paths) > max_paths:
+        return paths[:max_paths], len(paths) - max_paths
+    return paths, 0
+
+
+def _is_test_path(relative: str) -> bool:
+    parts = relative.lower().split("/")
+    name = parts[-1]
+    return (
+        parts[0] in ("tests", "test", "__tests__")
+        or name.startswith("test_")
+        or "_test." in name
+        or ".test." in name
+        or ".spec." in name
+    )
+
+
+def _file_priority(relative: str) -> tuple[int, str]:
+    """Prioritize packaging/config/schema/CI files, then source code, then
+    tests, then bulky content/docs so alphabetical truncation never hides the
+    real package structure behind content folders."""
+    lower = relative.lower()
+    parts = lower.split("/")
+    name = parts[-1]
+    ext = Path(name).suffix
+    if (
+        name in _MANIFEST_NAMES
+        or parts[0] in _MANIFEST_DIRS
+        or name.endswith(".schema.json")
+        or ext in (".toml", ".yaml", ".yml")
+    ):
+        return (0, relative)
+    if ext in _SOURCE_EXTS and not _is_test_path(relative):
+        return (1, relative)
+    if ext in _SOURCE_EXTS and _is_test_path(relative):
+        return (2, relative)
+    return (3, relative)
+
+
+def _read_project_context(project_root: Path) -> str:
+    """Read a bounded snapshot of the project root as decomposition context.
+
+    Always starts with the project's full (secret-filtered, bounded) file tree
+    so the Meta-Planner sees every package, manifest, schema, and test path
+    even in large repos, then includes file contents prioritized by role
+    (manifests/config/schemas/CI -> source code -> tests -> content/docs) up
+    to `_MAX_CONTEXT_CHARS`.
+    """
+    if not project_root.exists():
+        return "(project root does not exist yet -- treat this as a new, empty codebase.)"
+
+    shown_paths, omitted_paths = list_project_paths(project_root, max_paths=_MAX_TREE_PATHS)
+    if not shown_paths:
+        return "(project root has no files beyond .claude/ and .git -- treat this as a new, empty codebase.)"
+
+    tree_lines = [f"- {rel}" for rel in shown_paths]
+    if omitted_paths > 0:
+        tree_lines.append(f"...({omitted_paths} more paths not shown)")
+    tree_section = "## Project file tree\n" + "\n".join(tree_lines) + "\n"
+
+    chunks: list[str] = [tree_section]
+    total_chars = len(tree_section)
+
+    for relative in sorted(shown_paths, key=_file_priority):
+        path = project_root / relative
         try:
-            text = path.read_text(encoding="utf-8", errors="replace")
+            raw = path.read_bytes()
         except OSError:
             continue
+        if b"\x00" in raw:
+            continue
+        text = raw.decode("utf-8", errors="replace")
         truncated = text[:_MAX_CHARS_PER_FILE]
         if len(text) > _MAX_CHARS_PER_FILE:
             truncated += "\n...(truncated)"
         entry = f"### {relative}\n{truncated}\n"
         if total_chars + len(entry) > _MAX_CONTEXT_CHARS:
-            chunks.append("...(remaining project files omitted for length)")
+            chunks.append("...(remaining project file contents omitted for length; all paths are listed in Project file tree above)")
             break
         chunks.append(entry)
         total_chars += len(entry)
 
-    if not chunks:
-        return "(project root has no files beyond .claude/ and .git -- treat this as a new, empty codebase.)"
     return "\n".join(chunks)
 
 
@@ -313,7 +457,15 @@ def _mcp_servers_section(servers: list[ConfiguredServer]) -> str:
 
     for index, server in enumerate(servers):
         name = _data_text(server.name, MAX_SERVER_NAME_CHARS)
-        if not add(f"- {name} ({server.transport}, {_STATUS_WORDS[server.status]})"):
+        status_note = _STATUS_WORDS[server.status]
+        if server.status == "failed" and server.transport == "remote":
+            matched = official_list.match_configured(server.name)
+            if matched is not None and matched.auth in ("oauth", "oauth-client", "token"):
+                status_note = (
+                    f"needs browser sign-in — if the task needs {matched.title}, include "
+                    f"'{matched.service}' in capabilities so the app can sign the developer in during the run"
+                )
+        if not add(f"- {name} ({server.transport}, {status_note})"):
             lines.append(f"({len(servers) - index} more servers not shown)")
             break
         if server.status != "available":
@@ -986,7 +1138,7 @@ def _check_acyclic(agents: list[AgentSpec]) -> None:
             if current in visited:
                 cycle = chain[chain.index(current) :]
                 raise MetaPlannerLLMError(
-                    "Claude returned a parent_id cycle: " + " -> ".join([*cycle, current])
+                    "The AI model returned a parent_id cycle: " + " -> ".join([*cycle, current])
                 )
             visited.add(current)
             chain.append(current)
@@ -1017,7 +1169,7 @@ def _check_acyclic(agents: list[AgentSpec]) -> None:
             if color[dep] == grey:
                 cycle = path[path.index(dep) :]
                 raise MetaPlannerLLMError(
-                    "Claude returned a depends_on cycle: " + " -> ".join([*cycle, dep])
+                    "The AI model returned a depends_on cycle: " + " -> ".join([*cycle, dep])
                 )
             if color[dep] == white:
                 color[dep] = grey
@@ -1112,14 +1264,23 @@ def _build_custom(
     return choices, built
 
 
-def _ask_planner(client: anthropic.Anthropic, model: str, user_content: str) -> PlannerOutput:
+def ask_for(
+    client: anthropic.Anthropic,
+    model: str,
+    system: str,
+    user_content: str,
+    output_format: type[BaseModel],
+    max_tokens: int,
+    what: str = "a plan",
+) -> Any:
+    """One structured reply from Claude, or `MetaPlannerLLMError`."""
     try:
         response = client.messages.parse(
             model=model,
-            max_tokens=MAX_TOKENS,
-            system=SYSTEM_PROMPT,
+            max_tokens=max_tokens,
+            system=system,
             messages=[{"role": "user", "content": user_content}],
-            output_format=PlannerReply,
+            output_format=output_format,
         )
     except TypeError as exc:
         # Mirrors classify_request: the SDK raises a bare TypeError (not an
@@ -1127,8 +1288,8 @@ def _ask_planner(client: anthropic.Anthropic, model: str, user_content: str) -> 
         raise MetaPlannerLLMError(str(exc)) from exc
     except ValidationError as exc:
         # The SDK checks the reply against the schema, e.g. the task types.
-        raise MetaPlannerLLMError("Claude returned a plan in an unexpected form. Try again.") from exc
-    except anthropic.AnthropicError as exc:
+        raise MetaPlannerLLMError(f"The AI model returned {what} in an unexpected form. Try again.") from exc
+    except (anthropic.AnthropicError, LLMError) as exc:
         raise MetaPlannerLLMError(str(exc)) from exc
 
     parsed = response.parsed_output
@@ -1136,8 +1297,18 @@ def _ask_planner(client: anthropic.Anthropic, model: str, user_content: str) -> 
         # `ParsedMessage.parsed_output` is Optional -- reachable on
         # truncation, a refusal, or any response that isn't parseable text,
         # not just a type-checker artifact.
-        raise MetaPlannerLLMError("Claude did not return structured output")
-    if isinstance(parsed, PlannerReply):
+        raise MetaPlannerLLMError("The AI model did not return structured output")
+    return parsed
+
+
+def _ask_planner(client: anthropic.Anthropic, model: str, user_content: str, with_spec: bool = False) -> PlannerOutput:
+    if with_spec:
+        parsed = ask_for(
+            client, model, SYSTEM_PROMPT + SPEC_RULES, user_content, SpecPlannerReply, SPEC_PLAN_MAX_TOKENS
+        )
+    else:
+        parsed = ask_for(client, model, SYSTEM_PROMPT, user_content, PlannerReply, MAX_TOKENS)
+    if isinstance(parsed, (PlannerReply, SpecPlannerReply)):
         parsed = planner_output_from_reply(parsed)
     return parsed
 
@@ -1153,6 +1324,7 @@ def decompose_task(
     report: dict | None = None,
     build_custom: "BuildCustom | None" = None,
     custom_off: bool = False,
+    spec: TaskSpec | None = None,
 ) -> DagBlueprint:
     """Decompose a developer intent into a `DagBlueprint`. Read-only,
     preview-only: no `.claude/` write, no checkpoint store, no agent runs
@@ -1196,6 +1368,11 @@ def decompose_task(
     the intent); each one built is shown to the second pass and always
     has a row. With `custom_off` (Settings) none is built and the
     placeholder says so. `report["custom"]` is how many were built.
+
+    Story 2.4: `spec` is the spec the developer approved (`ready_spec`). The
+    planner then also writes each agent's story, acceptance criteria and the
+    capabilities it covers; the spec, and the capabilities no agent covers,
+    are kept in the plan. Without one, the call is the same as before.
     """
     if not intent.strip():
         raise MetaPlannerValidationError("intent must not be blank")
@@ -1203,13 +1380,42 @@ def decompose_task(
     context = _read_project_context(project_root)
     servers = list(mcp_servers or [])
     available = {server.name: server for server in servers if server.status == "available"}
+    task = f"Developer intent:\n{intent}"
+    if spec is not None:
+        task += f"\n\n---\n\nThe spec the developer approved:\n\n{render_spec(spec)}"
     user_content = (
         f"Project root snapshot:\n\n{context}\n\n---\n\n{_mcp_servers_section(servers)}"
-        f"\n\n---\n\nDeveloper intent:\n{intent}"
+        f"\n\n---\n\n{task}"
     )
 
-    parsed = _ask_planner(client, model, user_content)
+    parsed = _ask_planner(client, model, user_content, spec is not None)
     needs = sanitize_capabilities(getattr(parsed, "capabilities", None) or [], set(available))
+    # If the planner directly referenced a failed configured remote server that
+    # has an official OAuth/token entry (e.g. Notion returning HTTP 401 during
+    # unauthenticated discovery), surface it as a capability so the second pass
+    # attaches the sign-in-capable official server instead of dropping it.
+    existing_words = {word for need in needs for word, _ in need.candidates}
+    failed_remotes = {s.name: s for s in servers if s.status == "failed" and s.transport == "remote"}
+    for agent in getattr(parsed, "agents", None) or []:
+        for node in getattr(agent, "nodes", None) or []:
+            if getattr(node, "source", None) != "mcp":
+                continue
+            ref = (getattr(node, "source_ref", None) or "").strip()
+            if ref not in failed_remotes:
+                continue
+            matched = official_list.match_configured(ref)
+            if matched is None or matched.auth not in ("oauth", "oauth-client", "token"):
+                continue
+            if matched.service in existing_words:
+                continue
+            existing_words.add(matched.service)
+            needs.append(
+                _CleanNeed(
+                    need=matched.service,
+                    named=True,
+                    candidates=[(matched.service, f"Sign in to {matched.title}'s official MCP server.")],
+                )
+            )
     words = list(dict.fromkeys(word for need in needs for word, _ in need.candidates))
     report = report if report is not None else {}
     report["services"] = words
@@ -1236,10 +1442,10 @@ def decompose_task(
         second = (
             f"Project root snapshot:\n\n{context}\n\n---\n\n{_mcp_servers_section(servers)}"
             + "".join(f"\n\n---\n\n{section}" for section in sections)
-            + f"\n\n---\n\nDeveloper intent:\n{intent}"
+            + f"\n\n---\n\n{task}"
         )
         try:
-            parsed = _ask_planner(client, model, second)
+            parsed = _ask_planner(client, model, second, spec is not None)
             report["second_pass"] = "done"
         except MetaPlannerLLMError as exc:
             logger.warning("Planning with servers found online failed, so the first plan is used: %s", exc)
@@ -1248,7 +1454,7 @@ def decompose_task(
     found_all = {**found, **{server.name: server for server in custom}} if report.get("second_pass") == "done" else {}
     # Story 4.4: a custom server always has a row, as a named one does.
     must = [picked.chosen[name] for name in picked.chosen if name in picked.named] + custom
-    plan = _finish(parsed, project_root, model, available, found_all, alternatives, must)
+    plan = _finish(parsed, project_root, model, available, found_all, alternatives, must, spec)
     used = {n.mcp_server.name for a in plan.agents for n in a.nodes if n.mcp_server is not None}
     # A choice whose server has no row any more is dropped (placeholders stay).
     plan = plan.model_copy(
@@ -1292,6 +1498,7 @@ def _finish(
     found: dict[str, ServerSummary],
     alternatives: dict[str, list[ServerSummary]] | None = None,
     own_rows: list[ServerSummary] | None = None,
+    spec: TaskSpec | None = None,
 ) -> DagBlueprint:
     # Pass 1: sanitize + dedup every node_id, keyed by the LLM's original
     # (untrusted) node_id string so pass 2 can remap parent_id/depends_on
@@ -1325,7 +1532,7 @@ def _finish(
             remapped_parent = node_id_map[agent.parent_id]
         else:
             raise MetaPlannerLLMError(
-                f"Claude returned a parent_id ({agent.parent_id!r}) that does not "
+                f"The AI model returned a parent_id ({agent.parent_id!r}) that does not "
                 "match any node_id in the same response"
             )
         # A self depends_on entry is dropped silently (an agent never waits
@@ -1360,7 +1567,7 @@ def _finish(
         final_agents = _own_rows(final_agents, own_rows)
     if root_count != 1:
         raise MetaPlannerLLMError(
-            f"Claude returned {root_count} agents with parent_id=null; exactly one is required"
+            f"The AI model returned {root_count} agents with parent_id=null; exactly one is required"
         )
 
     # Epic 3 runs agents in declared-dependency order, so a cycle in either
@@ -1372,7 +1579,11 @@ def _finish(
     # whole plan at once, since an agent's input includes what its
     # dependencies write.
     # The capabilities are only for looking up: never stored with the plan.
+    # Story 2.4: which capabilities are covered is worked out here, too.
+    final_agents, uncovered = with_stories(final_agents, spec)
     plan = DagBlueprint.model_validate(
-        parsed.model_copy(update={"agents": final_agents}).model_dump(exclude={"capabilities"})
+        parsed.model_copy(
+            update={"agents": final_agents, "spec": spec, "uncovered_capabilities": uncovered}
+        ).model_dump(exclude={"capabilities"})
     )
     return estimate_plan(plan, project_root, model)

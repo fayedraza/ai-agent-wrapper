@@ -192,6 +192,10 @@ class FilesReview(BaseModel):
     project_root: str
     files: list[ProposedFileView]
     applied: list[AppliedFileView]
+    # Top-level directories created by proposed new files that don't already
+    # exist in an existing (non-greenfield) project -- helps catch accidental
+    # parallel directory layouts before writing or pushing.
+    new_top_level_dirs: list[str] = []
 
 
 class FileChoice(BaseModel):
@@ -279,6 +283,10 @@ class PushRemote(BaseModel):
     private: bool | None = None
     # Where pull requests go, when it is known.
     default_branch: str | None = None
+    # Open PR on this remote for the project's current branch, when one exists.
+    open_pr_number: int | None = None
+    open_pr_url: str | None = None
+    open_pr_title: str | None = None
 
 
 class GitHubAccount(BaseModel):
@@ -339,8 +347,11 @@ class PushRequest(BaseModel):
     # The branch and commit shown when it was confirmed.
     on_branch: str | None = None
     head: str | None = None
-    # A new branch; None for a repo without commits.
+    # A new branch; None for a repo without commits or when pushing to same_branch.
     branch: str | None = None
+    # Commit and push directly to the project's current non-default branch
+    # (e.g. to add a fix commit to an existing open PR).
+    same_branch: bool = False
     message: str = Field(default="", max_length=5000)
     files: list[PushFileChoice] = Field(default=[], max_length=2000)
     pull_request: bool = False
@@ -603,6 +614,8 @@ class RunView(BaseModel):
     resume_note: str | None = None
     # Files were written from it into the project (Story 6.1).
     files_written: bool = False
+    # Run report files were saved into the project (Story 3.11).
+    files_saved: bool = False
     # The backend's clock when this view was read (ISO 8601 UTC, Story
     # 4.1c), so the page can time running calls by the backend's clock.
     # Not part of what changed: compare views with `same_as`.

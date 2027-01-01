@@ -265,7 +265,7 @@ test.describe('Pre-Flight checklist', () => {
     const row = dialog.locator('label', { hasText: 'github' });
     await expect(row.getByText('existing: your server (local scope)')).toBeVisible();
     await expect(
-      row.getByText("This server uses credentials from your configuration; they're never sent to Claude or shown."),
+      row.getByText("This server uses credentials from your configuration; they're never sent to the AI or shown."),
     ).toBeVisible();
     await expect(row.getByText("The agent can call this server's tools while it runs.")).toBeVisible();
     await expect(row.getByText("Agents can't call tools yet.")).toHaveCount(0);
@@ -500,7 +500,7 @@ test.describe('Pre-Flight checklist', () => {
 
     await expect(page.getByRole('heading', { name: 'Run', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Run', exact: true })).toBeFocused();
-    await expect(page.getByText('claude-opus-5-5')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Run' }).getByText('claude-opus-5-5')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Review access', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Review access again' })).toHaveCount(0);
 

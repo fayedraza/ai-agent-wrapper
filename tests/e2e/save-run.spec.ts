@@ -110,7 +110,7 @@ test.describe('Save a run', () => {
         store_error: 'Run storage (Redis) is not reachable.',
         runs: [
           { run_id: 'r1', readable: true, intent: 'add login', status: 'completed', created_at: run.created_at, agent_count: 1, completed_count: 1, saved_in: FOLDER },
-          { run_id: '', readable: false, intent: '', status: null, created_at: null, agent_count: 0, completed_count: 0, saved_in: 'claude-wrapper-output/runs/odd', problem: 'It was saved by a newer version of Claude Wrapper.' },
+          { run_id: '', readable: false, intent: '', status: null, created_at: null, agent_count: 0, completed_count: 0, saved_in: 'claude-wrapper-output/runs/odd', problem: 'It was saved by a newer version of AI Agent Wrapper.' },
         ],
       })),
     );

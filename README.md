@@ -1,8 +1,8 @@
-# Claude Wrapper
+# AI Agent Wrapper
 
-**Describe a task, and a team of Claude agents plans it, works on it and hands you the files, while you approve every step.**
+**Describe a task, and a team of AI agents plans it, works on it and hands you the files, while you approve every step.**
 
-Claude Wrapper is a web app that runs on your own computer. It splits a task between several agents, shows you what each one will read and roughly cost before it starts, lets you watch and steer them, and writes nothing into your project until you say so.
+AI Agent Wrapper is a local web app that works with **Google Gemini, Anthropic Claude, OpenAI, OpenRouter, Ollama, and any OpenAI-compatible API**. It splits a task between several agents, shows you what each one will read and roughly cost before it starts, lets you watch and steer them, and writes nothing into your project until you say so.
 
 ![The run canvas: finished, working and planned agents, with arrows showing who uses whose results](docs/images/readme/canvas.png)
 
@@ -20,9 +20,11 @@ Claude Wrapper is a web app that runs on your own computer. It splits a task bet
 
 ### 1. Describe the task and get a plan
 
-Write what you want in plain language. Claude proposes the agents: what each does, whose results it uses, and an estimate of its tokens, time and cost.
+Write what you want in plain language. Your chosen AI model proposes the agents: what each does, whose results it uses, and an estimate of its tokens, time and cost.
 
 ![A task and the agents proposed for it, each with an estimate](docs/images/readme/plan.png)
+
+For a larger task, turn on **Plan with BMad**. The planner first drafts a short spec in the style of the [BMad Method](https://github.com/bmad-code-org/BMAD-METHOD): what the result must do, how you'll know it works, and the questions only you can answer. You edit and approve it, and each agent then gets a story with acceptance criteria. You are warned if no agent covers something in the spec.
 
 ### 2. Choose what the agents may use
 
@@ -58,6 +60,7 @@ Replay shows the steps one agent really took, with the tokens and tools of each.
 - A plan of agents that work side by side where they can, and wait for each other where they must
 - Estimates of tokens, time and cost for each agent and the whole run
 - A map of the context each agent will draw on
+- An optional spec to approve first, with a story and acceptance criteria for each agent ("Plan with BMad")
 
 **Stay in control**
 - Approve or reject each file and MCP server, per agent
@@ -84,7 +87,7 @@ Replay shows the steps one agent really took, with the tokens and tools of each.
 
 ## Examples
 
-Each of these was planned, written and pushed to GitHub with Claude Wrapper. The code is as the agents wrote it, problems included.
+Each of these was planned, written and pushed to GitHub with AI Agent Wrapper. The code is as the agents wrote it, problems included.
 
 | Project | What was asked for | How it stands |
 |---|---|---|
@@ -118,17 +121,17 @@ You need:
 - [Node.js](https://nodejs.org) 20.9 or newer
 - Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/)
 - [Docker](https://www.docker.com), for the local Redis that stores runs
-- An [Anthropic API key](https://console.anthropic.com)
+- An API key for at least one AI provider (e.g. [Google Gemini](https://aistudio.google.com/apikey), [Anthropic Claude](https://console.anthropic.com), [OpenAI](https://platform.openai.com/api-keys), or [OpenRouter](https://openrouter.ai/keys)) — or a local [Ollama](https://ollama.com) server (no API key needed)
 - Optional: [GitHub's `gh`](https://cli.github.com), signed in, to create repos and pull requests from the app
 
 ```bash
-git clone https://github.com/fayedraza/claude-wrapper.git
-cd claude-wrapper
-cp backend/.env.example backend/.env    # then put your key in backend/.env
+git clone https://github.com/fayedraza/ai-agent-wrapper.git
+cd ai-agent-wrapper
+cp backend/.env.example backend/.env    # then add your GEMINI_API_KEY / ANTHROPIC_API_KEY / etc.
 scripts/dev.sh
 ```
 
-Open [http://localhost:3000](http://localhost:3000), choose a project folder, and describe a task. For a first run, pick something small and add "check with me before choosing the design" to see how questions work.
+Open [http://localhost:3000](http://localhost:3000), choose a project folder, open **Settings** to pick your AI provider and model (e.g. Google Gemini `gemini-2.5-pro`), and describe a task. For a first run, pick something small and add "check with me before choosing the design" to see how questions work.
 
 ```bash
 scripts/dev.sh --status   # what is running
@@ -140,9 +143,9 @@ Logs are in `.dev/logs/`.
 ## Good to know
 
 - **Runs cost money.** They use your API key. Small runs have used about 200,000 tokens and large ones over a million. The estimate is a guide, not a limit.
-- **Your project's files go to Claude, starting with the plan.** Planning sends your task and the start of the project's text files (up to 4,000 characters each and 60,000 in all) to the Claude API, before you approve anything. Files that usually hold secrets, such as `.env` and keys, are left out by name; a secret inside another file isn't. A run then sends the files you approve.
+- **Your project's files go to your configured AI provider, starting with the plan.** Planning (and drafting a spec) sends your task and the start of the project's text files (up to 4,000 characters each and 60,000 in all) to your selected AI provider's API, before you approve anything. Files that usually hold secrets, such as `.env` and keys, are left out by name; a secret inside another file isn't. A run then sends the files you approve.
 - **Other services see only what they need.** Tool requests go to the MCP servers you approve, and looking for a server contacts the public MCP Registry. Runs are stored on your computer.
-- **Generated code isn't tested for you.** Claude Wrapper doesn't run what the agents write. Install it, run it and read it before you rely on it.
+- **Generated code isn't tested for you.** AI Agent Wrapper doesn't run what the agents write, so acceptance criteria are checked by reading, not by running anything. Install it, run it and read it before you rely on it.
 - **It is made for one person on one computer.** There are no accounts, so don't put it on a public server.
 - **Signing in to a hosted MCP server in the browser is new** and has had little use with real services.
 
@@ -152,6 +155,7 @@ Logs are in `.dev/logs/`.
 |---|---|
 | `frontend/` | The web app: Next.js 16, React, TypeScript, Tailwind CSS |
 | `backend/gateway/` | The API: FastAPI |
+| `backend/llm/` | Pluggable AI providers: Google Gemini, Anthropic Claude, OpenAI, OpenRouter, Ollama, OpenAI-compatible |
 | `backend/brain/` | Planning, estimates, permissions and settings |
 | `backend/engine/` | Running agents: LangGraph, live updates, saved runs, files, pushing |
 | `backend/dynamic_tools/` | MCP servers: finding, building, signing in |
@@ -185,7 +189,7 @@ npm install && npx playwright install chromium
 npm run test:e2e
 ```
 
-Neither calls Claude. The browser tests use the app if it is already running on ports 3000 and 8000, and start it if not.
+Neither calls an external AI API. The browser tests use the app if it is already running on ports 3000 and 8000, and start it if not.
 
 ### Update the screenshots
 

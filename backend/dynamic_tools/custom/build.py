@@ -122,17 +122,19 @@ def _request_text(request: CustomRequest) -> str:
 def _parse(client: Any, model: str, messages: list[dict]) -> CustomSpec:
     import anthropic
 
+    from llm.errors import LLMError
+
     try:
         response = client.messages.parse(
             model=model, max_tokens=MAX_TOKENS, system=SPEC_SYSTEM, messages=messages, output_format=CustomSpec
         )
     except ValidationError as exc:
-        raise SpecRejected("Claude's spec wasn't in the expected form") from exc
-    except (anthropic.AnthropicError, TypeError) as exc:
-        raise SpecRejected(f"Claude couldn't write a spec ({type(exc).__name__})") from exc
+        raise SpecRejected("The model's spec wasn't in the expected form") from exc
+    except (anthropic.AnthropicError, LLMError, TypeError) as exc:
+        raise SpecRejected(f"The model couldn't write a spec ({type(exc).__name__})") from exc
     parsed = getattr(response, "parsed_output", None)
     if not isinstance(parsed, CustomSpec):
-        raise SpecRejected("Claude didn't return a spec")
+        raise SpecRejected("The model didn't return a spec")
     return parsed
 
 

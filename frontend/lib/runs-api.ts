@@ -199,6 +199,8 @@ export interface RunView {
   revocations?: ServerRevocation[];
   /** Files were written from it into the project (Story 6.1). */
   files_written?: boolean;
+  /** Run report files were saved into the project (Story 3.11). */
+  files_saved?: boolean;
   agents: RunAgentView[];
 }
 
@@ -381,6 +383,8 @@ export interface FilesReview {
   project_root: string;
   files: ProposedFile[];
   applied: AppliedFile[];
+  /** Brand-new top-level folders introduced by proposed files in an existing repo. */
+  new_top_level_dirs?: string[];
 }
 
 /** Whether a finished run seems to propose files, so the review is offered:
@@ -492,6 +496,10 @@ export interface PushRemote {
   private: boolean | null;
   /** Where pull requests go, when it is known. */
   default_branch: string | null;
+  /** Open PR on this remote for the project's current branch, when one exists. */
+  open_pr_number?: number | null;
+  open_pr_url?: string | null;
+  open_pr_title?: string | null;
 }
 
 export interface PushPreview {
@@ -528,6 +536,7 @@ export type PushRequest =
       on_branch: string | null;
       head: string | null;
       branch: string | null;
+      same_branch?: boolean;
       message: string;
       files: { path: string; hash: string; push_anyway: boolean }[];
       pull_request: boolean;

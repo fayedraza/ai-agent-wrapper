@@ -76,9 +76,16 @@ def found_reply(request: httpx.Request) -> httpx.Response:
 
 
 def test_registry_search_is_on_by_default_and_persists(api: TestClient) -> None:
-    assert api.get("/api/app-settings").json() == {"registry_search": True, "build_custom_servers": True}
+    defaults = {
+        "registry_search": True,
+        "build_custom_servers": True,
+        "llm_provider": None,
+        "llm_model": None,
+        "llm_base_url": None,
+    }
+    assert api.get("/api/app-settings").json() == defaults
 
-    off = {"registry_search": False, "build_custom_servers": True}
+    off = {**defaults, "registry_search": False}
     assert api.put("/api/app-settings", json={"registry_search": False}).json() == off
 
     assert api.get("/api/app-settings").json() == off
@@ -86,7 +93,7 @@ def test_registry_search_is_on_by_default_and_persists(api: TestClient) -> None:
     assert json.loads(path.read_text()) == off
     # Story 4.4: a setting left out keeps its saved value.
     assert api.put("/api/app-settings", json={"build_custom_servers": False}).json() == {
-        "registry_search": False,
+        **off,
         "build_custom_servers": False,
     }
     assert not list(path.parent.glob(".settings.json.*.tmp"))
@@ -97,7 +104,13 @@ def test_a_damaged_settings_file_is_moved_aside(api: TestClient) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("{nope", encoding="utf-8")
 
-    assert api.get("/api/app-settings").json() == {"registry_search": True, "build_custom_servers": True}
+    assert api.get("/api/app-settings").json() == {
+        "registry_search": True,
+        "build_custom_servers": True,
+        "llm_provider": None,
+        "llm_model": None,
+        "llm_base_url": None,
+    }
     assert path.with_name("settings.json.bad").exists()
 
 

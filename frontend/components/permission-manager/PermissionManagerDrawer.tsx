@@ -296,7 +296,7 @@ export default function PermissionManagerDrawer({ open, onClose }: PermissionMan
             Add a grant
           </p>
           <p className="mb-space-3 text-small leading-relaxed text-text2 dark:text-text2-dark">
-            Grant Claude Wrapper standing access to a file or an MCP server. This applies to future runs
+            Grant AI Agent Wrapper standing access to a file or an MCP server. This applies to future runs
             automatically — no run required.
           </p>
 

@@ -96,9 +96,9 @@ def test_twice_invalid_means_no_server_with_the_reason(bad: dict) -> None:
 @pytest.mark.parametrize(
     "reply, why",
     [
-        (anthropic.APIConnectionError(request=None), "Claude couldn't write a spec"),  # type: ignore[arg-type]
-        (TypeError("no credentials"), "Claude couldn't write a spec"),
-        (None, "Claude didn't return a spec"),
+        (anthropic.APIConnectionError(request=None), "The model couldn't write a spec"),  # type: ignore[arg-type]
+        (TypeError("no credentials"), "The model couldn't write a spec"),
+        (None, "The model didn't return a spec"),
     ],
 )
 def test_a_failed_spec_call_is_not_retried(reply, why: str) -> None:
