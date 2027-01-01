@@ -155,7 +155,7 @@ def test_a_new_private_repo_gets_exactly_the_files(fake_redis, project, gh) -> N
     assert done.done and done.error is None and done.repo_url == "https://github.com/dana/my-shop"
     assert done.steps == ["create", "connect", "commit", "push"]
     assert "repo create dana/my-shop --private" in calls(gh)
-    assert git(project, "log", "--format=%s|%an") == "Add files from a Claude Wrapper run|Dana"
+    assert git(project, "log", "--format=%s|%an") == "Add files from an AI Agent Wrapper run|Dana"
     assert git(project, "status", "--porcelain") == "?? notes.txt"
     after = preview_push(fake_redis, R, project)
     assert [f.notes for f in after.files] == [["Already committed."]] * 2 and not any(f.can_push for f in after.files)
@@ -689,7 +689,7 @@ def test_a_pull_request_is_opened_against_the_branch_it_came_from(fake_redis, pr
     done = push_run(fake_redis, R, project, to_origin(fake_redis, project, pull_request=True)).last
     assert done.pull_request_url == "https://github.com/dana/shop/pull/7" and done.steps[-1] == "pull_request"
     (call,) = [c for c in calls(gh) if c.startswith("pr create")]
-    assert "--repo dana/shop --head run/shop --title Add files from a Claude Wrapper run" in call
+    assert "--repo dana/shop --head run/shop --title Add files from an AI Agent Wrapper run" in call
     assert "--base main" in (gh / "calls").read_text()
     assert preview_push(fake_redis, R, project).remotes[0].private is True
 

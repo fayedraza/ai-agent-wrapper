@@ -20,11 +20,11 @@ AI Agent Wrapper is a local web app that works with **Google Gemini, Anthropic C
 
 ### 1. Describe the task and get a plan
 
-Write what you want in plain language. Claude proposes the agents: what each does, whose results it uses, and an estimate of its tokens, time and cost.
+Write what you want in plain language. Your chosen AI model proposes the agents: what each does, whose results it uses, and an estimate of its tokens, time and cost.
 
 ![A task and the agents proposed for it, each with an estimate](docs/images/readme/plan.png)
 
-For a larger task, turn on **Plan with BMad**. Claude first drafts a short spec in the style of the [BMad Method](https://github.com/bmad-code-org/BMAD-METHOD): what the result must do, how you'll know it works, and the questions only you can answer. You edit and approve it, and each agent then gets a story with acceptance criteria. You are warned if no agent covers something in the spec.
+For a larger task, turn on **Plan with BMad**. The planner first drafts a short spec in the style of the [BMad Method](https://github.com/bmad-code-org/BMAD-METHOD): what the result must do, how you'll know it works, and the questions only you can answer. You edit and approve it, and each agent then gets a story with acceptance criteria. You are warned if no agent covers something in the spec.
 
 ### 2. Choose what the agents may use
 
@@ -87,7 +87,7 @@ Replay shows the steps one agent really took, with the tokens and tools of each.
 
 ## Examples
 
-Each of these was planned, written and pushed to GitHub with Claude Wrapper. The code is as the agents wrote it, problems included.
+Each of these was planned, written and pushed to GitHub with AI Agent Wrapper. The code is as the agents wrote it, problems included.
 
 | Project | What was asked for | How it stands |
 |---|---|---|
@@ -143,9 +143,9 @@ Logs are in `.dev/logs/`.
 ## Good to know
 
 - **Runs cost money.** They use your API key. Small runs have used about 200,000 tokens and large ones over a million. The estimate is a guide, not a limit.
-- **Your project's files go to Claude, starting with the plan.** Planning (and drafting a spec) sends your task and the start of the project's text files (up to 4,000 characters each and 60,000 in all) to the Claude API, before you approve anything. Files that usually hold secrets, such as `.env` and keys, are left out by name; a secret inside another file isn't. A run then sends the files you approve.
+- **Your project's files go to your configured AI provider, starting with the plan.** Planning (and drafting a spec) sends your task and the start of the project's text files (up to 4,000 characters each and 60,000 in all) to your selected AI provider's API, before you approve anything. Files that usually hold secrets, such as `.env` and keys, are left out by name; a secret inside another file isn't. A run then sends the files you approve.
 - **Other services see only what they need.** Tool requests go to the MCP servers you approve, and looking for a server contacts the public MCP Registry. Runs are stored on your computer.
-- **Generated code isn't tested for you.** Claude Wrapper doesn't run what the agents write, so acceptance criteria are checked by reading, not by running anything. Install it, run it and read it before you rely on it.
+- **Generated code isn't tested for you.** AI Agent Wrapper doesn't run what the agents write, so acceptance criteria are checked by reading, not by running anything. Install it, run it and read it before you rely on it.
 - **It is made for one person on one computer.** There are no accounts, so don't put it on a public server.
 - **Signing in to a hosted MCP server in the browser is new** and has had little use with real services.
 
@@ -189,7 +189,7 @@ npm install && npx playwright install chromium
 npm run test:e2e
 ```
 
-Neither calls Claude. The browser tests use the app if it is already running on ports 3000 and 8000, and start it if not.
+Neither calls an external AI API. The browser tests use the app if it is already running on ports 3000 and 8000, and start it if not.
 
 ### Update the screenshots
 

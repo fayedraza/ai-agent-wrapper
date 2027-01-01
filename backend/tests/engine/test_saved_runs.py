@@ -488,7 +488,7 @@ DAMAGED = "run.json is damaged or was changed by hand."
 @pytest.mark.parametrize(
     ("change", "problem"),
     [
-        (lambda d: d.update(version=8), "It was saved by a newer version of Claude Wrapper."),
+        (lambda d: d.update(version=8), "It was saved by a newer version of AI Agent Wrapper."),
         (lambda d: d.update(version="1"), DAMAGED),
         (lambda d: d.update(status="executing"), DAMAGED),
         (lambda d: d.update(run_id="../../x"), DAMAGED),

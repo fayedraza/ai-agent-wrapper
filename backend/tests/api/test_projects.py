@@ -102,7 +102,7 @@ def test_an_unreadable_folder_is_refused(client: TestClient, tmp_path: Path) -> 
 def test_the_apps_own_repo_is_refused(client: TestClient, inside: str) -> None:
     response = _choose(client, APP_ROOT / inside)
     assert response.status_code == 400
-    assert "Claude Wrapper's own folder" in response.json()["message"]
+    assert "AI Agent Wrapper's own folder" in response.json()["message"]
 
 
 @pytest.mark.parametrize("which", ["home", "root", "above-home"])
@@ -254,7 +254,7 @@ def test_a_new_folder_inside_the_app_repo_is_refused(client: TestClient) -> None
     response = client.post("/api/projects/create", json={"parent": str(APP_ROOT / "backend"), "name": name})
 
     assert response.status_code == 400
-    assert "Claude Wrapper's own folder" in response.json()["message"]
+    assert "AI Agent Wrapper's own folder" in response.json()["message"]
     assert not (APP_ROOT / "backend" / name).exists()
 
 
@@ -270,7 +270,7 @@ def test_a_folder_holding_the_app_needs_a_confirm(client: TestClient) -> None:
 
     assert response.status_code == 409
     assert response.json()["error_code"] == "project.needs_confirm"
-    assert response.json()["message"].startswith("It contains Claude Wrapper itself")
+    assert response.json()["message"].startswith("It contains AI Agent Wrapper itself")
     assert client.get("/api/projects/current").json()["project"] is None
 
 

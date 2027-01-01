@@ -251,7 +251,7 @@ def _suggested_message(run: RunView) -> str:
     else:
         cut = task[:1999].rsplit(" ", 1)[0].rstrip()
         short = f"{cut or task[:1999].rstrip()}…"
-    return f"Add files from a Claude Wrapper run\n\nTask: {short}"
+    return f"Add files from an AI Agent Wrapper run\n\nTask: {short}"
 
 
 def preview_push(client: redis.Redis, run_id: str, project_root: Path) -> PushPreview:

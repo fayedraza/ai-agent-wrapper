@@ -89,7 +89,7 @@ PORT_ENV = "CLAUDE_WRAPPER_BACKEND_PORT"
 DEFAULT_PORT = 8000
 CALLBACK_PATH = "/api/oauth/callback"
 SIGN_IN_PATH = "/api/oauth/sign-in"
-CLIENT_NAME = "Claude Wrapper"
+CLIENT_NAME = "AI Agent Wrapper"
 MAX_STATE_CHARS = 512
 
 TOKEN_NEED = SetupNeed(name="token", description="Your personal access token", kind="header")

@@ -250,7 +250,7 @@ def _read_entry(folder: Path) -> _Entry:
         data = json.loads(raw)
         version = data.get("version") if isinstance(data, dict) else None
         if type(version) is int and version > FORMAT_VERSION:
-            entry.problem = "It was saved by a newer version of Claude Wrapper."
+            entry.problem = "It was saved by a newer version of AI Agent Wrapper."
             return entry
         entry.run = SavedRun.model_validate_json(raw)
     except (ValueError, RecursionError) as exc:
@@ -582,9 +582,9 @@ def _render(run: SavedRun) -> dict[str, str]:
         "",
         "---",
         "",
-        "Saved by Claude Wrapper. Agents read files, could use the MCP tools you approved, and replied with text; "
+        "Saved by AI Agent Wrapper. Agents read files, could use the MCP tools you approved, and replied with text; "
         "they changed none of the project's files.",
-        "To open or resume this run, open the project in Claude Wrapper and choose it under **Runs**.",
+        "To open or resume this run, open the project in AI Agent Wrapper and choose it under **Runs**.",
         "",
     ]
     files = {"run.md": "\n".join(lines)}
@@ -647,7 +647,7 @@ def _render_index(entries: list[_Entry]) -> str:
     lines = [
         "# Saved runs",
         "",
-        "Written by Claude Wrapper each time a run is saved.",
+        "Written by AI Agent Wrapper each time a run is saved.",
         "",
         "| Started | Task | Status | Agents completed |",
         "| --- | --- | --- | --- |",

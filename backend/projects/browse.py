@@ -25,7 +25,7 @@ BROAD_WARNING = (
 )
 
 CONTAINS_APP_WARNING = (
-    "It contains Claude Wrapper itself. Agents could request any file in it, including the app's own; "
+    "It contains AI Agent Wrapper itself. Agents could request any file in it, including the app's own; "
     "Pre-Flight still asks for each one."
 )
 
@@ -91,7 +91,7 @@ def check_project(raw: str) -> Path:
     """A folder that can be the project, or ProjectPathError."""
     path = existing_folder(raw)
     if is_app_repo(path):
-        raise ProjectPathError("That is Claude Wrapper's own folder. Choose your project's folder instead.")
+        raise ProjectPathError("That is AI Agent Wrapper's own folder. Choose your project's folder instead.")
     return path
 
 
@@ -169,7 +169,7 @@ def create_folder(parent_raw: str, name: str) -> Path:
     clean = check_folder_name(name)
     target = parent / clean
     if is_app_repo(target):
-        raise ProjectPathError("That is inside Claude Wrapper's own folder. Choose another place.")
+        raise ProjectPathError("That is inside AI Agent Wrapper's own folder. Choose another place.")
     if os.path.lexists(target):
         raise ProjectPathError(f"A folder named {clean} already exists there.")
     try:
