@@ -500,7 +500,7 @@ test.describe('Pre-Flight checklist', () => {
 
     await expect(page.getByRole('heading', { name: 'Run', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Run', exact: true })).toBeFocused();
-    await expect(page.getByText('claude-opus-5-5')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Run' }).getByText('claude-opus-5-5')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Review access', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Review access again' })).toHaveCount(0);
 
