@@ -41,7 +41,7 @@ const plan = {
 
 const base = { agent_id: 'main', kind: 'mcp', sensitive: false, outside_project: false, unnamed: false, required: true, saved_grant: false };
 const COMMAND =
-  'cd /home/dev/.claude-wrapper/servers/plan46/custom-evernote && npx @modelcontextprotocol/inspector -e CUSTOM_API_KEY="$CUSTOM_API_KEY" -- /app/backend/.venv/bin/python -I server.py';
+  'cd /home/dev/.ai-agent-wrapper/servers/plan46/custom-evernote && npx @modelcontextprotocol/inspector -e CUSTOM_API_KEY="$CUSTOM_API_KEY" -- /app/backend/.venv/bin/python -I server.py';
 
 const rows = [
   { ...base, node_id: 'mine', target: 'github', pre_approved: true, configured_server: true, source_label: 'existing: your server', scope: 'user', status: 'available', tools: [] },
@@ -79,7 +79,7 @@ const rows = [
       },
     ],
     inspector: {
-      folder: '/home/dev/.claude-wrapper/servers/plan46/custom-evernote',
+      folder: '/home/dev/.ai-agent-wrapper/servers/plan46/custom-evernote',
       python: '/app/backend/.venv/bin/python',
       command: COMMAND,
       notes: [

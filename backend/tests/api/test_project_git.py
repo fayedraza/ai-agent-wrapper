@@ -432,12 +432,12 @@ def test_git_refusing_to_overwrite_an_untracked_file_says_why(client: TestClient
 
 def test_the_apps_own_saved_runs_dont_count_as_changes(client: TestClient, repo: Path) -> None:
     # Even when tracked, and in a subfolder project's own output.
-    for folder in (repo / "claude-wrapper-output", repo / "pkg" / "claude-wrapper-output"):
+    for folder in (repo / "ai-agent-wrapper-output", repo / "pkg" / "ai-agent-wrapper-output"):
         folder.mkdir(parents=True)
         (folder / "run.json").write_text("{}")
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "runs")
-    for folder in (repo / "claude-wrapper-output", repo / "pkg" / "claude-wrapper-output"):
+    for folder in (repo / "ai-agent-wrapper-output", repo / "pkg" / "ai-agent-wrapper-output"):
         (folder / "run.json").write_text('{"changed": true}')
     assert client.get("/api/projects/branches").json()["dirty"] is False
     client.put("/api/projects/current", json={"path": str(repo / "pkg")})
@@ -685,3 +685,29 @@ def test_git_not_installed_is_a_clear_message(client: TestClient, repo: Path, mo
         }
     clone_response = clone(client, "https://github.com/a/b.git", repo.parent, "b")
     assert clone_response.json()["message"] == "Git isn't available. Install git, then try again."
+
+
+def test_stash_and_commit_tracked_changes_unlock_branch_switch(client: TestClient, repo: Path) -> None:
+    # HOME is a temp folder in tests, so configure a local identity for git stash/commit.
+    git(repo, "config", "user.name", "Test User")
+    git(repo, "config", "user.email", "test@example.com")
+
+    (repo / "README.md").write_text("stashed edit\n")
+    (repo / "untracked.txt").write_text("keep me\n")
+    assert client.get("/api/projects/branches").json()["dirty"] is True
+
+    stashed = client.post("/api/projects/stash", json={})
+    assert stashed.status_code == 200
+    assert stashed.json()["branches"]["dirty"] is False
+    assert git(repo, "stash", "list") != ""
+    # Untracked file must stay untouched.
+    assert (repo / "untracked.txt").read_text() == "keep me\n"
+
+    (repo / "README.md").write_text("committed edit\n")
+    committed = client.post("/api/projects/commit", json={"message": "Save tracked edits"})
+    assert committed.status_code == 200
+    assert committed.json()["branches"]["dirty"] is False
+    assert git(repo, "log", "-1", "--format=%s") == "Save tracked edits"
+    # Untracked file still not accidentally committed.
+    assert "untracked.txt" in git(repo, "status", "--porcelain")
+

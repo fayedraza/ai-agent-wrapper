@@ -115,7 +115,7 @@ def test_files_are_private_and_under_home_never_the_project(tmp_path: Path) -> N
 
     folder = build.materialize(PLAN, "custom-evernote", spec, project_root=tmp_path / "proj")
 
-    assert folder == Path.home() / ".claude-wrapper" / "servers" / PLAN / "custom-evernote"
+    assert folder == Path.home() / ".ai-agent-wrapper" / "servers" / PLAN / "custom-evernote"
     for path in (folder, folder.parent, folder.parent.parent):
         assert stat.S_IMODE(path.stat().st_mode) == 0o700
     for name in ("spec.json", "server.py"):
@@ -130,7 +130,7 @@ def test_files_are_never_written_inside_the_project(monkeypatch, tmp_path: Path)
 
     with pytest.raises(build.InsideProject):
         build.materialize(PLAN, "custom-evernote", spec, project_root=tmp_path)
-    assert not (tmp_path / ".claude-wrapper").exists()
+    assert not (tmp_path / ".ai-agent-wrapper").exists()
 
 
 @pytest.mark.parametrize("plan, name", [("../x", "custom-evernote"), (PLAN, "../../etc"), (PLAN, "evernote"), ("", "custom-x")])

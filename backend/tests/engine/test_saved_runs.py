@@ -63,7 +63,7 @@ def _provision(
 
 @pytest.fixture
 def out(project_root) -> Path:
-    return project_root / "claude-wrapper-output"
+    return project_root / "ai-agent-wrapper-output"
 
 
 @pytest.fixture
@@ -94,7 +94,7 @@ def test_save_writes_readable_files(fake_redis, project_root, out) -> None:
     folder = save_run(fake_redis, A, project_root)
 
     name = "runs/2026-12-15-add-dark-mode"
-    assert folder == preview.folder == f"claude-wrapper-output/{name}"
+    assert folder == preview.folder == f"ai-agent-wrapper-output/{name}"
     assert preview.updating is False
     assert _tree(out) == ["index.md", *(f"{name}/{f}" for f in ("agents/worker-a.md", "agents/worker-b.md", "run.json", "run.md"))]
     assert {f.path: f.bytes for f in preview.files} == {
@@ -135,7 +135,7 @@ def test_a_renamed_folder_is_still_the_same_run(fake_redis, project_root, out) -
     save_run(fake_redis, A, project_root)
     (out / "runs/2026-12-15-add-dark-mode").rename(out / "runs/the good one")
 
-    assert save_run(fake_redis, A, project_root) == "claude-wrapper-output/runs/the good one"
+    assert save_run(fake_redis, A, project_root) == "ai-agent-wrapper-output/runs/the good one"
     assert "(<runs/the good one/run.md>)" in (out / "index.md").read_text()
 
 
@@ -223,7 +223,7 @@ def test_files_of_agents_no_longer_in_the_run_are_removed(fake_redis, project_ro
     assert not extra.exists()
 
 
-@pytest.mark.parametrize("link", ["claude-wrapper-output", "claude-wrapper-output/runs", "agents"])
+@pytest.mark.parametrize("link", ["ai-agent-wrapper-output", "ai-agent-wrapper-output/runs", "agents"])
 def test_links_are_never_followed_when_writing(fake_redis, project_root, out, tmp_path, link) -> None:
     _provision(fake_redis, project_root)
     elsewhere = tmp_path / "elsewhere"
@@ -366,7 +366,7 @@ def test_a_saved_run_opens_and_resumes_with_an_empty_redis(api, fake_redis, fake
     app.dependency_overrides[get_redis] = lambda: other
 
     (listed,) = api.get("/api/runs").json()["runs"]
-    assert (listed["run_id"], listed["saved_in"]) == (A, "claude-wrapper-output/runs/2026-12-15-add-dark-mode")
+    assert (listed["run_id"], listed["saved_in"]) == (A, "ai-agent-wrapper-output/runs/2026-12-15-add-dark-mode")
     assert (listed["completed_count"], listed["agent_count"]) == (1, 2)
     assert other.hashes == {}
 
@@ -615,7 +615,7 @@ def test_the_planner_does_not_read_saved_runs(fake_redis, project_root) -> None:
     context = _read_project_context(project_root)
 
     assert "a.py" in context
-    assert "OLD RUN TEXT" not in context and "claude-wrapper-output" not in context
+    assert "OLD RUN TEXT" not in context and "ai-agent-wrapper-output" not in context
 
 
 def test_git_state_is_recorded_when_a_run_starts(tmp_path) -> None:
@@ -631,8 +631,8 @@ def test_git_state_is_recorded_when_a_run_starts(tmp_path) -> None:
     (tmp_path / "new").write_text("x")
     assert git_state(tmp_path) == (commit, True)
     (tmp_path / "new").unlink()
-    (tmp_path / "claude-wrapper-output").mkdir()
-    (tmp_path / "claude-wrapper-output/index.md").write_text("x")
+    (tmp_path / "ai-agent-wrapper-output").mkdir()
+    (tmp_path / "ai-agent-wrapper-output/index.md").write_text("x")
     assert git_state(tmp_path) == (commit, False)
 
 

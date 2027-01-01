@@ -1,5 +1,5 @@
 """Story 4.3a through the gateway: the "Search the MCP Registry" setting
-(on by default, kept in ~/.claude-wrapper/settings.json), the search
+(on by default, kept in ~/.ai-agent-wrapper/settings.json), the search
 between the planner's passes, and Pre-Flight's note when the registry
 couldn't be reached. Story 4.3e: the built-in list first, official servers
 only, a custom placeholder when there is none. The registry is always an
@@ -89,7 +89,7 @@ def test_registry_search_is_on_by_default_and_persists(api: TestClient) -> None:
     assert api.put("/api/app-settings", json={"registry_search": False}).json() == off
 
     assert api.get("/api/app-settings").json() == off
-    path = Path.home() / ".claude-wrapper" / "settings.json"
+    path = Path.home() / ".ai-agent-wrapper" / "settings.json"
     assert json.loads(path.read_text()) == off
     # Story 4.4: a setting left out keeps its saved value.
     assert api.put("/api/app-settings", json={"build_custom_servers": False}).json() == {

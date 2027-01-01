@@ -220,3 +220,29 @@ export async function initRepo(confirmRunning = false): Promise<CurrentProject> 
   );
   return readJson(response, "The git repo could not be created.");
 }
+
+export async function stashChanges(message?: string, confirmRunning = false): Promise<BranchChange> {
+  const response = await apiFetch(
+    `${API_BASE_URL}/api/projects/stash`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: message || null, confirm_running: confirmRunning }),
+    },
+    { timeoutMs: GIT_TIMEOUT_MS }
+  );
+  return readJson(response, "Changes could not be stashed.");
+}
+
+export async function commitTrackedChanges(message: string, confirmRunning = false): Promise<BranchChange> {
+  const response = await apiFetch(
+    `${API_BASE_URL}/api/projects/commit`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message, confirm_running: confirmRunning }),
+    },
+    { timeoutMs: GIT_TIMEOUT_MS }
+  );
+  return readJson(response, "Changes could not be committed.");
+}

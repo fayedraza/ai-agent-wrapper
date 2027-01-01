@@ -177,7 +177,7 @@ def test_it_runs_with_the_backends_python_and_lists_the_spec_tools(api: FakeApi)
     config = build.server_config(summary_for(spec), KEY)
 
     assert config.command == sys.executable and config.args[0] == "-I"
-    assert config.args[1].endswith("/.claude-wrapper/servers/0123456789abcdef/custom-evernote/server.py")
+    assert config.args[1].endswith("/.ai-agent-wrapper/servers/0123456789abcdef/custom-evernote/server.py")
     assert dict(config.env)[build.KEY_ENV] == KEY and config.cwd and Path(config.cwd).name == "custom-evernote"
     listed, _ = run_calls(spec, [])
 

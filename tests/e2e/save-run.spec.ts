@@ -6,7 +6,7 @@ import { test, expect } from '../support/merged-fixtures';
 
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 const SKIP_NETWORK_MONITORING = { annotation: [{ type: 'skipNetworkMonitoring' }] };
-const FOLDER = 'claude-wrapper-output/runs/2026-12-15-add-login';
+const FOLDER = 'ai-agent-wrapper-output/runs/2026-12-15-add-login';
 
 const run = {
   run_id: 'r1', plan_id: 'p', intent: 'add login', model: 'm', model_source: null, status: 'completed',
@@ -110,7 +110,7 @@ test.describe('Save a run', () => {
         store_error: 'Run storage (Redis) is not reachable.',
         runs: [
           { run_id: 'r1', readable: true, intent: 'add login', status: 'completed', created_at: run.created_at, agent_count: 1, completed_count: 1, saved_in: FOLDER },
-          { run_id: '', readable: false, intent: '', status: null, created_at: null, agent_count: 0, completed_count: 0, saved_in: 'claude-wrapper-output/runs/odd', problem: 'It was saved by a newer version of AI Agent Wrapper.' },
+          { run_id: '', readable: false, intent: '', status: null, created_at: null, agent_count: 0, completed_count: 0, saved_in: 'ai-agent-wrapper-output/runs/odd', problem: 'It was saved by a newer version of AI Agent Wrapper.' },
         ],
       })),
     );
@@ -119,7 +119,7 @@ test.describe('Save a run', () => {
     const drawer = page.getByRole('dialog', { name: 'Runs' });
 
     await expect(drawer.getByRole('link', { name: /add login/ })).toContainText('Saved');
-    await expect(drawer.getByText("claude-wrapper-output/runs/odd can't be opened. It was saved by a newer version")).toBeVisible();
+    await expect(drawer.getByText("ai-agent-wrapper-output/runs/odd can't be opened. It was saved by a newer version")).toBeVisible();
     await expect(drawer.getByRole('alert')).toContainText('Only saved runs can be shown.');
     await expect(drawer.getByRole('button', { name: 'Try again' })).toBeVisible();
   });

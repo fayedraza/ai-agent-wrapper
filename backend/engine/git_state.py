@@ -27,7 +27,7 @@ def git_state(project_root: Path) -> tuple[str | None, bool | None]:
     if not commit:
         return None, None
     # Not the app's own saved runs: they say nothing about the code.
-    status = _git(project_root, "status", "--porcelain", "--", ".", ":(exclude)claude-wrapper-output")
+    status = _git(project_root, "status", "--porcelain", "--", ".", ":(exclude)ai-agent-wrapper-output", ":(exclude)claude-wrapper-output")
     return commit, None if status is None else bool(status)
 
 

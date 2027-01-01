@@ -3,6 +3,8 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import CustomFilesDropdown from "@/components/CustomFilesDropdown";
+import QuickChatView from "@/components/chat/QuickChatView";
 import PermissionManagerDrawer from "@/components/permission-manager/PermissionManagerDrawer";
 import PreflightChecklist from "@/components/preflight/PreflightChecklist";
 import BranchStep from "@/components/project/BranchStep";
@@ -72,6 +74,8 @@ function HomeContent() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [providerStatus, setProviderStatus] = useState<ProvidersStatus | null>(null);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
+  const [workspaceMode, setWorkspaceMode] = useState<"agentic" | "chat">("agentic");
+  const [customFiles, setCustomFiles] = useState<string[]>([]);
   const [intent, setIntent] = useState("");
   const [decomposeState, setDecomposeState] = useState<DecomposeState>({ phase: "idle" });
   // The plan being reviewed in Pre-Flight: a new one, or one resuming a run.
@@ -103,6 +107,7 @@ function HomeContent() {
   // Story 1.5b: a line under the header, e.g. which branch agents will use.
   const [projectNotice, setProjectNotice] = useState<string | null>(null);
   const [projectAttempt, setProjectAttempt] = useState(0);
+
   useEffect(() => {
     const controller = new AbortController();
     getCurrentProject(controller.signal)
@@ -147,6 +152,7 @@ function HomeContent() {
     inFlightIntentRef.current = null;
     setDecomposeState({ phase: "idle" });
     setDraft(null);
+    setCustomFiles([]);
     closeOverlays();
     if (openRunId !== null) window.history.pushState(null, "", "/");
     setProjectState({ phase: "loaded", current });
@@ -224,13 +230,13 @@ function HomeContent() {
     setDecomposeState({ phase: drafting ? "drafting" : "loading" });
     try {
       if (drafting) {
-        const drafted = await draftSpec(trimmed, controller.signal);
+        const drafted = await draftSpec(trimmed, controller.signal, customFiles);
         if (controller.signal.aborted) return;
         setDraft({ intent: trimmed, spec: drafted });
         setDecomposeState({ phase: "idle" });
         return;
       }
-      const blueprint = await decomposeTask(trimmed, controller.signal, spec);
+      const blueprint = await decomposeTask(trimmed, controller.signal, spec, customFiles);
       if (controller.signal.aborted) return;
       setDecomposeState({ phase: "result", blueprint });
     } catch (error) {
@@ -407,9 +413,58 @@ function HomeContent() {
 
       <main
         className={`mx-auto flex w-full flex-1 flex-col px-space-5 py-space-6 ${
-          openRunId !== null && mode === "canvas" ? "max-w-6xl" : "max-w-2xl"
+          (openRunId !== null && mode === "canvas") || (openRunId === null && !noProject && workspaceMode === "chat")
+            ? "max-w-6xl"
+            : "max-w-2xl"
         }`}
       >
+        {!noProject && (
+          <div
+            role="group"
+            aria-label="Workspace mode"
+            data-testid="workspace-mode-switch"
+            className="mb-space-5 inline-flex self-start rounded-md border border-black/10 bg-surface p-[3px] dark:border-white/10 dark:bg-surface-dark"
+          >
+            <button
+              type="button"
+              aria-pressed={workspaceMode === "agentic" || openRunId !== null}
+              onClick={() => setWorkspaceMode("agentic")}
+              className={`rounded-sm px-space-3 py-[6px] text-small font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 ${
+                workspaceMode === "agentic" || openRunId !== null
+                  ? "bg-accent text-on-accent shadow-[inset_0_0_0_1px_var(--theme-accent-rim)]"
+                  : "text-text2 hover:text-text1 dark:text-text2-dark dark:hover:text-text1-dark"
+              }`}
+            >
+              Agentic workflow
+            </button>
+            <button
+              type="button"
+              aria-pressed={workspaceMode === "chat" && openRunId === null}
+              onClick={() => {
+                if (openRunId !== null) window.history.pushState(null, "", "/");
+                setWorkspaceMode("chat");
+              }}
+              className={`rounded-sm px-space-3 py-[6px] text-small font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 ${
+                workspaceMode === "chat" && openRunId === null
+                  ? "bg-accent text-on-accent shadow-[inset_0_0_0_1px_var(--theme-accent-rim)]"
+                  : "text-text2 hover:text-text1 dark:text-text2-dark dark:hover:text-text1-dark"
+              }`}
+            >
+              Regular chat
+            </button>
+          </div>
+        )}
+
+        {!noProject && openRunId === null && workspaceMode === "chat" ? (
+          <QuickChatView
+            key={project?.path ?? "none"}
+            projectPath={project?.path ?? null}
+            projectName={project?.name ?? null}
+            providerStatus={providerStatus}
+            customFiles={customFiles}
+            onCustomFilesChange={setCustomFiles}
+          />
+        ) : (
         <div className="mx-auto flex w-full max-w-2xl flex-col">
         {projectState.phase === "loading" && (
           <p role="status" className="text-small text-text2 dark:text-text2-dark">
@@ -482,6 +537,19 @@ function HomeContent() {
               tokens.
             </p>
           </div>
+        </div>
+
+        <div className="mt-space-3">
+          <CustomFilesDropdown
+            key={project?.path ?? "none"}
+            projectPath={project?.path ?? null}
+            selected={customFiles}
+            onChange={setCustomFiles}
+            disabled={runStarting}
+            label="Include custom files"
+            description="Optional: attach specific project files so the planner and Pre-Flight checklist always include them."
+            testId="agentic-custom-files-dropdown"
+          />
         </div>
 
         <button
@@ -560,6 +628,7 @@ function HomeContent() {
         )}
 
         </div>
+        )}
         {openRunId !== null && (
           <RunStatusList
             mode={mode}
@@ -574,7 +643,7 @@ function HomeContent() {
           />
         )}
 
-        {openRunId === null && !noProject && decomposeState.phase === "idle" && !(withSpec && draft) && (
+        {openRunId === null && !noProject && workspaceMode === "agentic" && decomposeState.phase === "idle" && !(withSpec && draft) && (
           <p className="mt-space-5 text-small text-text2 dark:text-text2-dark">
             Open Settings to submit a natural-language configuration request for{" "}
             <code className="font-mono">.claude/</code>, or open Permissions to view, add, or revoke

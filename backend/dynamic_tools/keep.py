@@ -11,7 +11,7 @@ Where it goes:
   a `${VAR}` reference, never a value; in `.claude/settings.local.json` the
   name is added to `enabledMcpjsonServers` (and removed from
   `disabledMcpjsonServers`) so Claude Code, and this app (`config.py`),
-  start it. Both files are backed up under `~/.claude-wrapper/backups/`
+  start it. Both files are backed up under `~/.ai-agent-wrapper/backups/`
   first, and `.mcp.json` is put back if the settings file can't be saved.
 - local, just me: `~/.claude.json` -> `projects["<abs path>"].mcpServers`,
   with the credential values: the ones still held for the run
@@ -109,7 +109,7 @@ def token_var(summary: ServerSummary) -> str:
     """The variable a kept token server's `Authorization` header refers to."""
     return _as_var(f"{summary.service or config_name(summary.name)}_TOKEN")
 BACKUP_NOTE = (
-    "~/.claude.json is backed up to ~/.claude-wrapper/backups first (the last 5 are kept). "
+    "~/.claude.json is backed up to ~/.ai-agent-wrapper/backups first (the last 5 are kept). "
     "Like the file itself, the backups hold every key in it."
 )
 
@@ -582,7 +582,7 @@ def _dumps(data: Any, original: str | None) -> str:
 
 
 def _lock_path() -> Path:
-    return Path.home() / ".claude-wrapper" / "locks" / "keep-server.lock"
+    return Path.home() / ".ai-agent-wrapper" / "locks" / "keep-server.lock"
 
 
 @contextlib.contextmanager
@@ -624,7 +624,7 @@ def _atomic_write(path: Path, content: bytes, default_mode: int, expect: str | N
 
 
 def backups_dir() -> Path:
-    return Path.home() / ".claude-wrapper" / "backups"
+    return Path.home() / ".ai-agent-wrapper" / "backups"
 
 
 def _project_backups(project_root: Path) -> Path:

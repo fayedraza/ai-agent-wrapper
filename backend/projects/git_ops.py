@@ -48,7 +48,7 @@ CLONE_TIMED_OUT = "The clone took longer than 10 minutes, so it was stopped and 
 TARGET_GONE = "The folder to clone into no longer exists."
 
 # The app's own saved runs say nothing about the developer's code.
-OUTPUT_DIR = "claude-wrapper-output"
+OUTPUT_DIR = "ai-agent-wrapper-output"
 
 # Variables that would point git somewhere else, or let it ask for input.
 _DROPPED_ENV = ("GIT_ASKPASS", "SSH_ASKPASS", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX")
@@ -175,7 +175,7 @@ def _require_repo(path: Path) -> Path:
 def is_dirty(path: Path) -> bool:
     """Whether the repo `path` is in has changes to tracked files (modified
     or staged). Untracked files don't count, nor the app's own saved runs
-    (`claude-wrapper-output/` wherever it is in the repo)."""
+    (`ai-agent-wrapper-output/` wherever it is in the repo)."""
     out = _check(
         path,
         "--no-optional-locks",
@@ -311,6 +311,30 @@ def init_repo(path: Path) -> None:
     _check(path, "init", "-q", fallback="git init failed.")
 
 
+def stash_changes(path: Path, message: str | None = None) -> None:
+    """Stash uncommitted changes to tracked files (`git stash push`). Untracked
+    files are left alone so secrets or saved runs are never swept up."""
+    _require_repo(path)
+    if not is_dirty(path):
+        raise GitError("There are no uncommitted changes to stash.")
+    label = (message or "").strip() or "Stashed from AI Agent Wrapper"
+    if "\0" in label:
+        raise GitError("That stash message isn't valid.")
+    _check(path, "stash", "push", "-m", label, fallback="Could not stash changes.")
+
+
+def commit_tracked_changes(path: Path, message: str) -> None:
+    """Commit uncommitted changes to tracked files (`git commit -a -m ...`).
+    Untracked files are never added automatically."""
+    _require_repo(path)
+    clean = message.strip()
+    if not clean or "\0" in clean:
+        raise GitError("Enter a commit message.")
+    if not is_dirty(path):
+        raise GitError("There are no uncommitted changes to commit.")
+    _check(path, "commit", "-a", "-m", clean, fallback="Could not commit changes.")
+
+
 # --- Clone ----------------------------------------------------------------
 
 _SCP_LIKE = re.compile(r"^[A-Za-z0-9._~-]+@[A-Za-z0-9.-]+:(?!/)[^\s]+$")
@@ -416,7 +440,7 @@ _pending_lock = threading.Lock()
 
 def pending_path() -> Path:
     # Read per call: tests point HOME somewhere else.
-    return Path.home() / ".claude-wrapper" / "clones.json"
+    return Path.home() / ".ai-agent-wrapper" / "clones.json"
 
 
 def _read_pending() -> list[_Pending]:

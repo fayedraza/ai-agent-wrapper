@@ -65,7 +65,7 @@ def assert_key_nowhere(fake_redis, caplog, *responses) -> None:
         assert KEY not in response.text
     assert KEY not in caplog.text
     assert KEY not in json.dumps({"h": fake_redis.hashes, "s": fake_redis.strings}, default=str)
-    for path in (Path.home() / ".claude-wrapper").rglob("*"):
+    for path in (Path.home() / ".ai-agent-wrapper").rglob("*"):
         if path.is_file():
             assert KEY not in path.read_text(errors="replace")
 
@@ -406,4 +406,4 @@ def test_a_folder_with_spaces_is_quoted(monkeypatch, tmp_path: Path) -> None:
     spec = CustomSpec.model_validate(good())
     command = custom_try.inspector_command(build.summary_of(build.CustomRequest("evernote", "Evernote", "notes"), spec, PLAN, NAME))
 
-    assert command is not None and command.command.startswith(f"cd '{tmp_path}/a home/.claude-wrapper/servers/{PLAN}/{NAME}' && ")
+    assert command is not None and command.command.startswith(f"cd '{tmp_path}/a home/.ai-agent-wrapper/servers/{PLAN}/{NAME}' && ")

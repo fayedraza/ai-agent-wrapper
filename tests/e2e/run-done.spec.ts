@@ -30,7 +30,7 @@ test.describe('A run that ends while it is watched', () => {
 
   test('[P0] without files it offers saving, and says when agents did not finish', async ({ page }) => {
     await page.route('**/api/runs/run-1/save', (route) =>
-      route.fulfill(json({ folder: 'claude-wrapper-output/runs/x', updating: false, files: [], secrets: [] })),
+      route.fulfill(json({ folder: 'ai-agent-wrapper-output/runs/x', updating: false, files: [], secrets: [] })),
     );
     const live = await startRun(page, view({ main: 'executing' }, 'executing'));
     await live.send(view({ ...DONE, 'api-worker': 'failed' }, 'failed'), { end: true });

@@ -1,6 +1,6 @@
 """Runs saved as files in the project (Story 3.11, AD-11).
 
-    claude-wrapper-output/
+    ai-agent-wrapper-output/
       index.md
       runs/<date>-<task>/
         run.md, agents/<agent>.md    for people
@@ -50,7 +50,7 @@ from .secret_scan import SecretFinding, SecretScanner
 
 logger = logging.getLogger(__name__)
 
-OUTPUT_DIR_NAME = "claude-wrapper-output"
+OUTPUT_DIR_NAME = "ai-agent-wrapper-output"
 # 2 added task types, 3 the flight path record, 4 each agent's approved
 # estimate, 5 each agent's pauses, 6 each agent's MCP tool calls and server
 # problems, 7 the tokens used at each step. Older files can still be read.

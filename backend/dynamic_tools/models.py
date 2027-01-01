@@ -150,7 +150,7 @@ class ServerSummary(BaseModel):
     tools_chosen: bool = False
     # Story 4.4, a custom server: the validated spec the fixed FastMCP
     # template serves (data only, never code), and the plan it was built
-    # for (its files are under `~/.claude-wrapper/servers/<plan>/<name>/`).
+    # for (its files are under `~/.ai-agent-wrapper/servers/<plan>/<name>/`).
     # `tools` are the spec's tools. Its key, if it needs one, is the
     # `CUSTOM_API_KEY` setup need, asked for during the run.
     custom: CustomSpec | None = None

@@ -2,7 +2,7 @@
 
 **Describe a task, and a team of AI agents plans it, works on it and hands you the files, while you approve every step.**
 
-AI Agent Wrapper is a local web app that works with **Google Gemini, Anthropic Claude, OpenAI, OpenRouter, Ollama, and any OpenAI-compatible API**. It splits a task between several agents, shows you what each one will read and roughly cost before it starts, lets you watch and steer them, and writes nothing into your project until you say so.
+AI Agent Wrapper is a local web app that works with **Google Gemini, Anthropic Claude, OpenAI, OpenRouter, Ollama, and any OpenAI-compatible API**. Switch between **Agentic workflow** (splits a task across several agents, shows you what each one will read and roughly cost before it starts, lets you watch and steer them) and **Regular chat** (for quick questions and smaller, targeted updates without full planning overhead) — and nothing is written into your project until you say so.
 
 ![The run canvas: finished, working and planned agents, with arrows showing who uses whose results](docs/images/readme/canvas.png)
 
@@ -18,11 +18,17 @@ AI Agent Wrapper is a local web app that works with **Google Gemini, Anthropic C
 
 ## How it works
 
+### Quick updates: Regular chat
+
+Toggle the workspace to **Regular chat** when you want a quick answer or a small, targeted edit without spinning up a full multi-agent plan. Chat directly with your active model across multiple turns, attach custom project files if needed, and review proposed file diffs side by side before writing or pushing to GitHub.
+
+![Multi-turn Regular chat with the workspace mode toggle, custom file context, and side-by-side proposed diffs](docs/images/readme/chat.png)
+
 ### 1. Describe the task and get a plan
 
-Write what you want in plain language. Your chosen AI model proposes the agents: what each does, whose results it uses, and an estimate of its tokens, time and cost.
+For larger work, stay in **Agentic workflow** and write what you want in plain language. Your chosen AI model proposes the agents: what each does, whose results it uses, and an estimate of its tokens, time and cost. You can also attach specific custom files so the planner and Pre-Flight checklist always include them.
 
-![A task and the agents proposed for it, each with an estimate](docs/images/readme/plan.png)
+![A task and the agents proposed for it, with the Agentic workflow and Regular chat toggle, Plan with BMad switch, and per-agent model selector](docs/images/readme/plan.png)
 
 For a larger task, turn on **Plan with BMad**. The planner first drafts a short spec in the style of the [BMad Method](https://github.com/bmad-code-org/BMAD-METHOD): what the result must do, how you'll know it works, and the questions only you can answer. You edit and approve it, and each agent then gets a story with acceptance criteria. You are warned if no agent covers something in the spec.
 
@@ -56,10 +62,11 @@ Replay shows the steps one agent really took, with the tokens and tools of each.
 
 ## Features
 
-**Plan**
+**Plan & chat**
+- Toggle anytime between **Agentic workflow** for multi-step features and **Regular chat** for quick questions and smaller updates
 - A plan of agents that work side by side where they can, and wait for each other where they must
 - Estimates of tokens, time and cost for each agent and the whole run
-- A map of the context each agent will draw on
+- A map of the context each agent will draw on, plus an optional custom-file picker in both modes
 - An optional spec to approve first, with a story and acceptance criteria for each agent ("Plan with BMad")
 
 **Stay in control**

@@ -209,7 +209,7 @@ def test_a_change_just_before_the_write_is_caught_and_undone(fake_redis, project
     "path",
     ["", "/etc/passwd", "~/x", "../x", "a/../../x", "a//b", "./a/./b", "a\\b", "C:/x", "a/b.", "a\x00b", "a\u200cb",
      ".git/hooks/pre-commit", "sub/.GIT/config", ".claude/settings.json", ".Claude/x", ".mcp.json", ".MCP.json",
-     "claude-wrapper-output/runs/x", "x" * 500],
+     "ai-agent-wrapper-output/runs/x", "x" * 500],
 )
 def test_unsafe_paths_are_refused(fake_redis, project_root, path) -> None:
     assert path_problem(path) is not None

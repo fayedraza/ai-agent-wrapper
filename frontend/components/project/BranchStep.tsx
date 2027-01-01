@@ -5,11 +5,13 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { isAbortError } from "@/lib/api-fetch";
 import {
   changeBranch,
+  commitTrackedChanges,
   getBranches,
   initRepo,
   ProjectError,
   RUN_EXECUTING,
   RUN_UNKNOWN,
+  stashChanges,
   type BranchList,
   type CurrentProject,
   type ProjectInfo,
@@ -32,7 +34,10 @@ const REMOTE_NOTE =
   "Remote branches as of your last fetch; they may be out of date. Run `git fetch` in your terminal to refresh.";
 
 /** A change waiting on the confirm that a run may be using the project. */
-type Pending = { name: string; create: boolean; warning: string };
+type Pending =
+  | { kind: "branch"; name: string; create: boolean; warning: string }
+  | { kind: "stash"; warning: string }
+  | { kind: "commit"; message: string; warning: string };
 
 function isRunWarning(err: unknown): err is ProjectError {
   return err instanceof ProjectError && (err.code === RUN_EXECUTING || err.code === RUN_UNKNOWN);
@@ -207,6 +212,9 @@ function BranchPicker({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
+  const [commitOpen, setCommitOpen] = useState(false);
+  const [commitMsg, setCommitMsg] = useState("");
+  const [statusNote, setStatusNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -233,6 +241,7 @@ function BranchPicker({
   async function apply(name: string, create: boolean, confirmRunning = false) {
     setBusy(true);
     setError(null);
+    setStatusNote(null);
     try {
       const change = await changeBranch(name, create, confirmRunning);
       setPending(null);
@@ -240,13 +249,64 @@ function BranchPicker({
       onClose(branchLabel(change.branches) || null);
     } catch (err) {
       if (isRunWarning(err)) {
-        setPending({ name, create, warning: err.message });
+        setPending({ kind: "branch", name, create, warning: err.message });
       } else {
         setPending(null);
         setError(err instanceof Error ? err.message : "The branch could not be changed.");
         // What git refused may have changed what is true now.
         setReload((n) => n + 1);
       }
+      setBusy(false);
+    }
+  }
+
+  async function doStash(confirmRunning = false) {
+    setBusy(true);
+    setError(null);
+    setStatusNote(null);
+    try {
+      const change = await stashChanges(undefined, confirmRunning);
+      setPending(null);
+      setCommitOpen(false);
+      setBranches(change.branches);
+      onChanged(change.current);
+      setStatusNote("Stashed uncommitted changes. You can switch or create a branch now.");
+    } catch (err) {
+      if (isRunWarning(err)) {
+        setPending({ kind: "stash", warning: err.message });
+      } else {
+        setPending(null);
+        setError(err instanceof Error ? err.message : "Changes could not be stashed.");
+        setReload((n) => n + 1);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function doCommit(message: string, confirmRunning = false) {
+    const clean = message.trim();
+    if (!clean) return;
+    setBusy(true);
+    setError(null);
+    setStatusNote(null);
+    try {
+      const change = await commitTrackedChanges(clean, confirmRunning);
+      setPending(null);
+      setCommitOpen(false);
+      setCommitMsg("");
+      setBranches(change.branches);
+      onChanged(change.current);
+      setStatusNote("Committed tracked changes. You can switch or create a branch now.");
+    } catch (err) {
+      if (isRunWarning(err)) {
+        setPending({ kind: "commit", message: clean, warning: err.message });
+      } else {
+        setPending(null);
+        setError(err instanceof Error ? err.message : "Changes could not be committed.");
+        setReload((n) => n + 1);
+      }
+    } finally {
       setBusy(false);
     }
   }
@@ -297,8 +357,55 @@ function BranchPicker({
       </div>
 
       {blocked && (
-        <p role="note" className="text-small font-semibold text-status-trouble dark:text-status-trouble-dark">
-          {DIRTY_NOTE}
+        <div className="flex flex-col gap-space-2 rounded-md border border-status-trouble/40 bg-surface p-space-3 dark:bg-surface-dark">
+          <p role="note" className="text-small font-semibold text-status-trouble dark:text-status-trouble-dark">
+            {DIRTY_NOTE}
+          </p>
+          <div className="flex flex-wrap gap-space-2">
+            <button type="button" className={SECONDARY} disabled={busy} onClick={() => void doStash()}>
+              {busy ? "Working…" : "Stash changes"}
+            </button>
+            <button
+              type="button"
+              className={SECONDARY}
+              disabled={busy}
+              onClick={() => {
+                setError(null);
+                setCommitOpen((v) => !v);
+              }}
+            >
+              {commitOpen ? "Cancel commit" : "Commit tracked changes…"}
+            </button>
+          </div>
+          {commitOpen && (
+            <form
+              className="mt-space-1 flex flex-wrap gap-space-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (commitMsg.trim()) void doCommit(commitMsg);
+              }}
+            >
+              <label htmlFor="branch-commit-message" className="sr-only">
+                Commit message
+              </label>
+              <input
+                id="branch-commit-message"
+                value={commitMsg}
+                onChange={(e) => setCommitMsg(e.target.value)}
+                placeholder="Commit message for tracked changes"
+                disabled={busy}
+                className={INPUT}
+              />
+              <button type="submit" className={PRIMARY} disabled={busy || !commitMsg.trim()}>
+                Commit
+              </button>
+            </form>
+          )}
+        </div>
+      )}
+      {statusNote && (
+        <p role="status" className="text-small font-medium text-status-completed dark:text-status-completed-dark">
+          {statusNote}
         </p>
       )}
       {error && (
@@ -310,14 +417,32 @@ function BranchPicker({
       {pending && (
         <RunConfirm
           title={
-            <>
-              {pending.create ? "Create" : "Switch to"} <span className="font-mono">{pending.name}</span>?
-            </>
+            pending.kind === "branch" ? (
+              <>
+                {pending.create ? "Create" : "Switch to"} <span className="font-mono">{pending.name}</span>?
+              </>
+            ) : pending.kind === "stash" ? (
+              "Stash changes?"
+            ) : (
+              "Commit tracked changes?"
+            )
           }
           warning={pending.warning}
-          action={pending.create ? "Create anyway" : "Switch anyway"}
+          action={
+            pending.kind === "branch"
+              ? pending.create
+                ? "Create anyway"
+                : "Switch anyway"
+              : pending.kind === "stash"
+                ? "Stash anyway"
+                : "Commit anyway"
+          }
           busy={busy}
-          onConfirm={() => void apply(pending.name, pending.create, true)}
+          onConfirm={() => {
+            if (pending.kind === "branch") void apply(pending.name, pending.create, true);
+            else if (pending.kind === "stash") void doStash(true);
+            else void doCommit(pending.message, true);
+          }}
           onCancel={() => setPending(null)}
         />
       )}

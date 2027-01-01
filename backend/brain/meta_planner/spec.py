@@ -68,14 +68,21 @@ def _some(items: list[str], limit: int) -> list[str]:
     return [line for item in items if (line := one_line(item))][:limit]
 
 
-def draft_spec(intent: str, project_root: Path, client: anthropic.Anthropic, *, model: str) -> TaskSpec:
+def draft_spec(
+    intent: str,
+    project_root: Path,
+    client: anthropic.Anthropic,
+    *,
+    model: str,
+    extra_files: list[str] | None = None,
+) -> TaskSpec:
     """A spec for the developer to edit. Raises `MetaPlannerValidationError`
     on a blank intent (no Claude call) and `MetaPlannerLLMError` if the call
     fails."""
     if not intent.strip():
         raise MetaPlannerValidationError("intent must not be blank")
     content = (
-        f"Project root snapshot:\n\n{_read_project_context(project_root)}\n\n---\n\nDeveloper intent:\n{intent}"
+        f"Project root snapshot:\n\n{_read_project_context(project_root, extra_files=extra_files)}\n\n---\n\nDeveloper intent:\n{intent}"
     )
     reply = ask_for(client, model, SPEC_PROMPT, content, SpecReply, MAX_TOKENS, "a spec")
     capabilities = [c for c in reply.capabilities if c.intent.strip() or c.success.strip()][:MAX_CAPABILITIES]
