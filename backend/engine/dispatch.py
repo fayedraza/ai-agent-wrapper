@@ -70,6 +70,7 @@ from brain.meta_planner.spec_text import agent_brief
 from dynamic_tools import credentials, oauth, revoked
 from dynamic_tools.models import ServerSummary
 from dynamic_tools.runtime import SetupRejected, approved_servers
+from llm.registry import get_provider
 
 from .agent_call import (
     MAX_THINKING_CHARS,
@@ -579,12 +580,26 @@ def build_graph(
                     # the sign-in flow): check again.
                     continue
                 thinking.update(text="", cut=False, dirty=bool(turns))
+                agent_model = model
+                agent_make_client = make_client
+                if agent.llm_provider or agent.llm_model:
+                    target_provider = (agent.llm_provider or model.provider).strip().lower()
+                    target_model = (agent.llm_model or "").strip()
+                    if not target_model:
+                        target_model = get_provider(target_provider).default_model
+                    agent_model = ResolvedModel(
+                        target_model,
+                        f"Agent {agent_id} override",
+                        provider=target_provider,
+                    )
+                    if target_provider != model.provider:
+                        agent_make_client = get_provider(target_provider).create_async_client_factory()
                 try:
                     if fingerprints is None:
                         fingerprints = file_fingerprints(agent, project_root)
                     outcome = call_agent(
-                        make_client,
-                        model,
+                        agent_make_client,
+                        agent_model,
                         blueprint.intent,
                         agent,
                         {dep: results.get(dep, "") for dep in deps},

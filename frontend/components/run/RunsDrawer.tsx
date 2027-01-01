@@ -146,7 +146,7 @@ export default function RunsDrawer({ onClose, currentRunId, onOpenRun }: RunsDra
                       className="block rounded-md border border-black/10 px-space-4 py-space-3 hover:bg-bg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/10 dark:hover:bg-bg-dark"
                     >
                       <span className="flex items-start justify-between gap-space-3">
-                        <span className="line-clamp-2 min-w-0 break-words font-semibold text-text1 dark:text-text1-dark">
+                        <span className="line-clamp-2 min-w-0 break-words [overflow-wrap:anywhere] font-semibold text-text1 dark:text-text1-dark">
                           {run.intent}
                         </span>
                         <StatusChip status={run.status ?? "planned"} />

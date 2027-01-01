@@ -37,6 +37,7 @@ import logging
 import uuid
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import redis
@@ -685,6 +686,14 @@ class Mirror:
             unfinished = run["status"] in TERMINAL_STATUSES and any(v.status != "completed" for v in views)
             has_plan = "plan" in run or bool(plan_stored)
             continued = "resumed_by" in run
+            files_saved = bool(run.get("saved_in"))
+            if not files_saved and run["status"] in TERMINAL_STATUSES and run.get("project_root"):
+                from .saved_runs import list_saved
+
+                try:
+                    files_saved = any(s.run_id == run_id for s in list_saved(Path(run["project_root"])))
+                except OSError:
+                    files_saved = False
             return RunView(
                 run_id=run_id,
                 plan_id=run["plan_id"],
@@ -703,6 +712,7 @@ class Mirror:
                 can_resume=unfinished and has_plan and not continued,
                 resume_note=PLAN_GONE_MESSAGE if unfinished and not has_plan and not continued else None,
                 files_written=run.get("applied_files", "[]") != "[]",
+                files_saved=files_saved,
                 server_time=utc_now(),
                 revocations=_revocations(run.get("revocations"), run_id),
                 agents=views,

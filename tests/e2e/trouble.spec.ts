@@ -218,7 +218,7 @@ test.describe('Trouble: push or cancel', () => {
     const other = page.getByRole('dialog', { name: 'docs-worker' });
     await expect(other).toBeVisible();
     await expect(page.getByTestId('trouble-drawer')).toHaveCount(1);
-    await expect(other.getByText("This agent's call to Claude stopped before it finished.", { exact: false })).toBeVisible();
+    await expect(other.getByText("This agent's call to the AI stopped before it finished.", { exact: false })).toBeVisible();
   });
 
   test('[P1] the guidance typed survives closing and reopening', async ({ page }) => {

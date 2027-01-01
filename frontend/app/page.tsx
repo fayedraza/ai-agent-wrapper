@@ -14,6 +14,7 @@ import RunStatusList from "@/components/run/RunStatusList";
 import ProposedAgentList from "@/components/task-list/ProposedAgentList";
 import SpecReview from "@/components/task-list/SpecReview";
 import { isAbortError, PROJECT_CHANGED_EVENT, PROJECT_LOST_EVENT } from "@/lib/api-fetch";
+import { getLLMProviders, type ProvidersStatus } from "@/lib/app-settings-api";
 import { decomposeTask, draftSpec, type PlannedBlueprint, type TaskSpec } from "@/lib/meta-planner-api";
 import { choosePlanWithBmad, onPlanWithBmadChange, planWithBmad } from "@/lib/plan-with-bmad";
 import { getCurrentProject, type CurrentProject } from "@/lib/projects-api";
@@ -69,6 +70,7 @@ function HomeContent() {
   // The run the user just started or opened here, which gets keyboard focus.
   const [focusRunId, setFocusRunId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [providerStatus, setProviderStatus] = useState<ProvidersStatus | null>(null);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [intent, setIntent] = useState("");
   const [decomposeState, setDecomposeState] = useState<DecomposeState>({ phase: "idle" });
@@ -252,15 +254,28 @@ function HomeContent() {
     choosePlanWithBmad(!withSpec);
   }
 
+  useEffect(() => {
+    const controller = new AbortController();
+    getLLMProviders(controller.signal)
+      .then((data) => setProviderStatus(data))
+      .catch(() => {
+        // Non-blocking: the header pill simply stays hidden if unavailable.
+      });
+    return () => controller.abort();
+  }, [project?.path]);
+
   const draftIsCurrent = draft !== null && draft.intent === intent.trim();
   const showSpec = withSpec && openRunId === null && decomposeState.phase !== "drafting";
+  const activeProviderLabel =
+    providerStatus?.providers.find((p) => p.id === providerStatus.active_provider)?.label ??
+    providerStatus?.active_provider;
 
   return (
     <div className="flex flex-1 flex-col bg-bg dark:bg-bg-dark" data-project-state={projectState.phase}>
       <header className="flex flex-wrap items-center justify-between gap-space-2 border-b border-black/5 px-space-5 py-space-4 dark:border-white/10">
         <span className="flex items-center gap-space-2 text-body font-bold text-text1 dark:text-text1-dark">
           <span className="h-2 w-2 rounded-full bg-accent" aria-hidden />
-          Claude Wrapper
+          AI Agent Wrapper
         </span>
         {project && (
           <div className="flex min-w-0 flex-1 items-center gap-space-2" aria-label="Current project" role="group">
@@ -320,6 +335,23 @@ function HomeContent() {
           </div>
         )}
         <div className="flex items-center gap-space-2">
+          {providerStatus && (
+            <button
+              type="button"
+              disabled={noProject}
+              data-testid="active-provider-pill"
+              title={`Active AI provider: ${activeProviderLabel} (${providerStatus.active_model}). Click to change in Settings.`}
+              onClick={() => {
+                closeOverlays();
+                setSettingsOpen(true);
+              }}
+              className="hidden sm:inline-flex items-center gap-[6px] rounded-full border border-black/10 bg-surface px-space-3 py-[6px] text-label font-medium text-text2 transition-colors hover:bg-bg hover:text-text1 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:border-white/10 dark:bg-surface-dark dark:text-text2-dark dark:hover:bg-bg-dark dark:hover:text-text1-dark"
+            >
+              <span>{activeProviderLabel}</span>
+              <span aria-hidden>·</span>
+              <span className="font-mono text-[11px]">{providerStatus.active_model}</span>
+            </button>
+          )}
           <button
             type="button"
             disabled={noProject}
@@ -406,7 +438,7 @@ function HomeContent() {
         <>
         <h1 className="text-heading-sm font-bold text-text1 dark:text-text1-dark">What do you want to get done?</h1>
         <p className="mt-space-2 text-small leading-relaxed text-text2 dark:text-text2-dark">
-          Describe a task in plain language. Claude Wrapper decomposes it into a main orchestrator and
+          Describe a task in plain language. AI Agent Wrapper decomposes it into a main orchestrator and
           subagents and shows you the breakdown before anything runs.
         </p>
 
@@ -509,6 +541,9 @@ function HomeContent() {
               aggregateEstimatedCostUsd={decomposeState.blueprint.aggregate_estimated_cost_usd}
               spec={decomposeState.blueprint.spec}
               uncovered={decomposeState.blueprint.uncovered_capabilities}
+              planId={decomposeState.blueprint.plan_id}
+              providerStatus={providerStatus}
+              onBlueprintUpdated={(updated) => setDecomposeState({ phase: "result", blueprint: updated })}
             />
             {decomposeState.blueprint.agents.length > 0 && (
               <button
@@ -597,7 +632,11 @@ function HomeContent() {
           onChanged={(current) => setProjectState({ phase: "loaded", current })}
         />
       )}
-      <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsDrawer
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onProviderSaved={setProviderStatus}
+      />
       <PermissionManagerDrawer open={permissionsOpen} onClose={() => setPermissionsOpen(false)} />
     </div>
   );

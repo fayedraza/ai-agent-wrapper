@@ -37,7 +37,7 @@ export const FLIGHT_MS = 700;
 
 const SOURCE_WORDS: Record<ContextGraphNode["source"], string> = {
   mcp: "MCP server",
-  claude_context: "Claude context",
+  claude_context: "AI context",
   codebase_file: "Codebase file",
   local_docs: "Local docs",
 };

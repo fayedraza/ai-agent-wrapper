@@ -14,7 +14,10 @@ function Inline({ text }: { text: string }) {
       {text.split(INLINE).map((part, index) => {
         if (part.length > 2 && part.startsWith("`") && part.endsWith("`")) {
           return (
-            <code key={index} className="rounded-[4px] bg-black/5 px-[3px] font-mono text-[0.92em] dark:bg-white/10">
+            <code
+              key={index}
+              className="rounded-[4px] bg-black/5 px-[3px] font-mono text-[0.92em] [overflow-wrap:anywhere] dark:bg-white/10"
+            >
               {part.slice(1, -1)}
             </code>
           );
@@ -69,7 +72,10 @@ export default function Markdown({ text }: { text: string }) {
             <thead>
               <tr>
                 {head.map((cell, c) => (
-                  <th key={c} className="border border-black/10 px-space-2 py-space-1 align-top font-semibold dark:border-white/15">
+                  <th
+                    key={c}
+                    className="border border-black/10 px-space-2 py-space-1 align-top font-semibold [overflow-wrap:anywhere] dark:border-white/15"
+                  >
                     <Inline text={cell} />
                   </th>
                 ))}
@@ -79,7 +85,10 @@ export default function Markdown({ text }: { text: string }) {
               {rows.map((row, r) => (
                 <tr key={r}>
                   {head.map((_, c) => (
-                    <td key={c} className="border border-black/10 px-space-2 py-space-1 align-top dark:border-white/15">
+                    <td
+                      key={c}
+                      className="border border-black/10 px-space-2 py-space-1 align-top [overflow-wrap:anywhere] dark:border-white/15"
+                    >
                       <Inline text={row[c] ?? ""} />
                     </td>
                   ))}
@@ -102,7 +111,7 @@ export default function Markdown({ text }: { text: string }) {
       blocks.push(
         <List key={key} className={`${ordered ? "list-decimal" : "list-disc"} pl-space-5`}>
           {items.map((item, n) => (
-            <li key={n} style={{ marginLeft: item.depth * 16 }}>
+            <li key={n} style={{ marginLeft: item.depth * 16 }} className="[overflow-wrap:anywhere]">
               <Inline text={item.text} />
             </li>
           ))}
@@ -113,7 +122,7 @@ export default function Markdown({ text }: { text: string }) {
     const heading = HEADING.exec(line);
     if (heading) {
       blocks.push(
-        <p key={key} className="font-bold">
+        <p key={key} className="font-bold [overflow-wrap:anywhere]">
           <Inline text={heading[1]} />
         </p>
       );
@@ -128,7 +137,7 @@ export default function Markdown({ text }: { text: string }) {
     do paragraph.push(lines[i++]);
     while (i < lines.length && lines[i].trim() && !FENCE.test(lines[i]) && !ITEM.test(lines[i]) && !HEADING.test(lines[i]) && !isRow(lines[i]));
     blocks.push(
-      <p key={key} className="whitespace-pre-wrap break-words">
+      <p key={key} className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
         <Inline text={paragraph.join("\n")} />
       </p>
     );

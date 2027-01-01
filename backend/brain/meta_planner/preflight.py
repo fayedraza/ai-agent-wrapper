@@ -48,9 +48,9 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from brain.settings_router.grants import list_grants
-from dynamic_tools import registry, trust
+from dynamic_tools import official_list, registry, trust
 from dynamic_tools.config import current_policy
-from dynamic_tools.discovery import known_servers
+from dynamic_tools.discovery import configured_servers, known_servers
 from dynamic_tools.models import (
     ConfiguredServer,
     ServerScope,
@@ -283,6 +283,13 @@ class OtherServer(BaseModel):
     scope: ServerScope
     status: ServerStatus
     reason: str | None = None
+    # True when a failed/unchecked configured remote server matches a reviewed
+    # official OAuth/token server (e.g. Notion) that the developer can connect
+    # right from Pre-Flight.
+    can_sign_in: bool = False
+    official_service: str | None = None
+    official_title: str | None = None
+    sign_in_hint: str | None = None
 
 
 class PreflightChecklist(BaseModel):
@@ -579,6 +586,7 @@ def build_checklist(
         servers = known_servers(project_root)
     known = {server.name: server for server in servers}
     used_servers: set[str] = set()
+    used_official_services: set[str] = set()
     grants = list_grants(claude_dir).grants
     granted_files = {_normalize_file_target(project_root, g.target) for g in grants if g.kind == "file"}
     granted_mcp = {g.target.strip() for g in grants if g.kind == "mcp"}
@@ -615,6 +623,8 @@ def build_checklist(
                 blocked_item = True
                 server_fields = _custom_fields(server, node, blueprint.service_choices)
             elif server is not None and server.origin == "registry":
+                if server.service:
+                    used_official_services.add(server.service.casefold())
                 # Found online: never pre-approved (it is still tickable),
                 # no grant applies, and nothing to re-check until it is
                 # ticked.
@@ -701,11 +711,40 @@ def build_checklist(
                 )
             )
         groups.append(PreflightAgentGroup(agent_id=agent.node_id, items=_group_alternatives(items)))
-    others = [
-        OtherServer(name=server.name, scope=server.scope, status=server.status, reason=server.reason)
-        for server in servers
-        if server.name not in used_servers
-    ]
+    try:
+        config_urls = {c.name: c.url for c in configured_servers(project_root) if c.url}
+    except OSError:
+        config_urls = {}
+
+    others: list[OtherServer] = []
+    for server in servers:
+        if server.name in used_servers:
+            continue
+        matched = (
+            official_list.match_configured(server.name, config_urls.get(server.name))
+            if server.status in ("failed", "not_checked") and server.transport == "remote"
+            else None
+        )
+        if matched is not None and matched.service in used_official_services:
+            # Already on the checklist via its official OAuth/token entry.
+            continue
+        if matched is not None and matched.auth in ("oauth", "oauth-client", "token"):
+            others.append(
+                OtherServer(
+                    name=server.name,
+                    scope=server.scope,
+                    status=server.status,
+                    reason=server.reason,
+                    can_sign_in=True,
+                    official_service=matched.service,
+                    official_title=matched.title,
+                    sign_in_hint=official_list.sign_in_warning_for(matched.auth, matched.title),
+                )
+            )
+        else:
+            others.append(
+                OtherServer(name=server.name, scope=server.scope, status=server.status, reason=server.reason)
+            )
     return PreflightChecklist(agents=groups, other_servers=others, custom_servers=custom_servers(blueprint.service_choices))
 
 
@@ -726,6 +765,12 @@ def _apply_to_agent(
     `servers` replace the found servers of nodes, by node id (Story 4.3a:
     with the tools ticked)."""
     servers = servers or {}
+    rejected_files: list[str] = list(agent.excluded_paths)
+    for node in agent.nodes:
+        if node.node_id in rejected:
+            item = _item_kind_and_target(node)
+            if item is not None and item[0] == "file" and item[1]:
+                rejected_files.append(item[1])
     kept = [
         node.model_copy(
             update={
@@ -737,7 +782,7 @@ def _apply_to_agent(
         for node in agent.nodes
         if node.node_id not in rejected
     ]
-    return agent.model_copy(update={"nodes": kept})
+    return agent.model_copy(update={"nodes": kept, "excluded_paths": list(dict.fromkeys(rejected_files))})
 
 
 def _ticked(server: ServerSummary, listed: list[ServerTool], names: list[str] | None) -> ServerSummary:

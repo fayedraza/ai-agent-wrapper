@@ -9,7 +9,7 @@ const icon = (page: Page) => page.locator('link[rel="icon"][data-run-state]');
 async function shows(page: Page, state: string, title: string, colour: string) {
   await expect(icon(page)).toHaveCount(1);
   await expect(icon(page)).toHaveAttribute('data-run-state', state);
-  await expect(page).toHaveTitle(`${title} · Claude Wrapper`);
+  await expect(page).toHaveTitle(`${title} · AI Agent Wrapper`);
   expect(decodeURIComponent((await icon(page).getAttribute('href'))!)).toContain(`fill="${colour}"`);
   // No other icon competes with it.
   await expect(page.locator('link[rel="icon"]')).toHaveCount(1);
@@ -40,7 +40,7 @@ test.describe('Tab icon', () => {
 
   test('[P0] with no run open, the app has its own icon', async ({ page, request }) => {
     await page.goto('/');
-    await expect(page).toHaveTitle('Claude Wrapper');
+    await expect(page).toHaveTitle('AI Agent Wrapper');
     await expect(icon(page)).toHaveCount(0);
     const links = page.locator('link[rel="icon"]');
     await expect(links.first()).toBeAttached();

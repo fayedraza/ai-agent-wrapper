@@ -12,7 +12,7 @@ const SMALL_BUTTON =
 const LISTS = [
   { key: "constraints", title: "Constraints", one: "constraint", hint: "What the result has to respect." },
   { key: "non_goals", title: "Not part of this task", one: "exclusion", hint: "What nobody should expect from it." },
-  { key: "assumptions", title: "Assumptions", one: "assumption", hint: "What Claude took to be true. Correct any that isn't." },
+  { key: "assumptions", title: "Assumptions", one: "assumption", hint: "What the AI took to be true. Correct any that isn't." },
 ] as const;
 
 /** Why the spec can't be planned from yet, or null when it can. The backend

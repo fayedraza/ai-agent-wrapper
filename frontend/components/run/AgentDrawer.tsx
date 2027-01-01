@@ -54,13 +54,13 @@ export function safeLink(url: string | null | undefined): string | null {
 function setupIntro(setup: NonNullable<RunAgentView["setup"]>): string {
   const title = setup.title || setup.server;
   if (setup.kind === "token") {
-    return `${title} needs a personal token before this agent can use it. Create a ${title} token, then paste it here. It is sent to ${title} as "Authorization: Bearer …", is used for this run only, and is never sent to Claude.`;
+    return `${title} needs a personal token before this agent can use it. Create a ${title} token, then paste it here. It is sent to ${title} as "Authorization: Bearer …", is used for this run only, and is never sent to the AI model.`;
   }
   if (setup.kind === "oauth-client" && setup.needs.length > 0) {
-    return `${title} needs your own app before this agent can use it. Create a ${title} app, add the redirect URL below to it, then paste its client ID (and client secret, if it has one). They are used for this run only and never sent to Claude.`;
+    return `${title} needs your own app before this agent can use it. Create a ${title} app, add the redirect URL below to it, then paste its client ID (and client secret, if it has one). They are used for this run only and never sent to the AI model.`;
   }
   if (setup.kind === "oauth" || setup.kind === "oauth-client") {
-    return `Sign in to ${title} so this agent can use it. The sign-in page opens in a new tab (the link works once); after you approve, come back here: the run continues by itself, or this drawer says what went wrong. Nothing from the sign-in is sent to Claude.`;
+    return `Sign in to ${title} so this agent can use it. The sign-in page opens in a new tab (the link works once); after you approve, come back here: the run continues by itself, or this drawer says what went wrong. Nothing from the sign-in is sent to the AI model.`;
   }
   return "";
 }
@@ -457,7 +457,7 @@ export default function AgentDrawer({
                 </h3>
                 <p className="mb-space-3 text-small leading-relaxed text-text2 dark:text-text2-dark">
                   {agent.trouble_kind === "failure"
-                    ? "This agent's call to Claude stopped before it finished. Push to continue from what it had written, or cancel it."
+                    ? "This agent's call to the AI stopped before it finished. Push to continue from what it had written, or cancel it."
                     : "This agent paused rather than guess. Give it direction and it continues from what it has written, or cancel it."}
                 </p>
                 <label htmlFor={`${id}-guidance`} className="mb-space-1 block text-label font-semibold text-text1 dark:text-text1-dark">
@@ -644,7 +644,7 @@ export default function AgentDrawer({
                       {agent.setup.needs.length === 1 ? "it" : "them"} with the provider
                       {agent.setup.website_url || agent.setup.repo_url ? " (see the links below)" : ""}, then paste{" "}
                       {agent.setup.needs.length === 1 ? "it" : "them"} here. It is used for this run only and never sent to
-                      Claude.
+                      the AI model.
                     </p>
                   ) : (
                     <p

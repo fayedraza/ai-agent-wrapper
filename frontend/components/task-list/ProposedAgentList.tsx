@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 
-import type { AgentSpec, TaskSpec } from "@/lib/meta-planner-api";
+import { updatePlanModels, type AgentSpec, type PlannedBlueprint, type TaskSpec } from "@/lib/meta-planner-api";
+import type { ProvidersStatus } from "@/lib/app-settings-api";
 import TaskTypeLabel from "@/components/run/TaskTypeLabel";
 import { formatDuration, formatTokens } from "@/lib/format";
 import AgentContextGraph from "./AgentContextGraph";
@@ -22,6 +23,10 @@ interface ProposedAgentListProps {
    * capabilities that no agent covers. */
   spec?: TaskSpec | null;
   uncovered?: string[];
+  /** Optional: enables per-agent AI model overrides with live cost updates. */
+  planId?: string;
+  providerStatus?: ProvidersStatus | null;
+  onBlueprintUpdated?: (blueprint: PlannedBlueprint) => void;
 }
 
 /** Story 2.4: what an agent delivers and when its work is done. */
@@ -29,7 +34,7 @@ function AgentStory({ agent }: { agent: AgentSpec }) {
   const criteria = agent.acceptance_criteria ?? [];
   if (!agent.story && criteria.length === 0) return null;
   return (
-    <div className="mb-space-3 cursor-auto text-small leading-relaxed text-text1 dark:text-text1-dark">
+    <div className="mb-space-3 cursor-auto text-small leading-relaxed text-text1 [overflow-wrap:anywhere] dark:text-text1-dark">
       {agent.story && <p>{agent.story}</p>}
       {criteria.length > 0 && (
         <>
@@ -85,8 +90,36 @@ export default function ProposedAgentList({
   aggregateEstimatedCostUsd,
   spec,
   uncovered = [],
+  planId,
+  providerStatus,
+  onBlueprintUpdated,
 }: ProposedAgentListProps) {
   const [expandedNodeId, setExpandedNodeId] = useState<string | null>(null);
+  const [updatingAgentId, setUpdatingAgentId] = useState<string | null>(null);
+  const [modelError, setModelError] = useState<string | null>(null);
+
+  async function handleModelChange(agentId: string, encoded: string) {
+    if (!planId || !onBlueprintUpdated) return;
+    setUpdatingAgentId(agentId);
+    setModelError(null);
+    try {
+      let llm_provider: string | null = null;
+      let llm_model: string | null = null;
+      if (encoded) {
+        const sep = encoded.indexOf("::");
+        if (sep > 0) {
+          llm_provider = encoded.slice(0, sep);
+          llm_model = encoded.slice(sep + 2);
+        }
+      }
+      const updated = await updatePlanModels(planId, { [agentId]: { llm_provider, llm_model } });
+      onBlueprintUpdated(updated);
+    } catch (error) {
+      setModelError(error instanceof Error ? error.message : "Could not update agent model.");
+    } finally {
+      setUpdatingAgentId(null);
+    }
+  }
 
   // A freshly submitted decompose result may reuse a node_id from the
   // previous result -- reset expansion so a new blueprint never appears to
@@ -139,9 +172,18 @@ export default function ProposedAgentList({
           </ul>
         </div>
       )}
+      {modelError && (
+        <p role="alert" className="text-small text-status-failed dark:text-status-failed-dark">
+          {modelError}
+        </p>
+      )}
       {agents.map((agent) => {
         const expanded = expandedNodeId === agent.node_id;
         const panelId = `agent-context-graph-${agent.node_id}`;
+        const currentEncoded =
+          agent.llm_model && (agent.llm_provider || providerStatus?.active_provider)
+            ? `${agent.llm_provider || providerStatus?.active_provider}::${agent.llm_model}`
+            : "";
         return (
           <div
             key={agent.node_id}
@@ -172,7 +214,7 @@ export default function ProposedAgentList({
                 {agent.parent_id === null ? "Orchestrator" : `Reports to ${agent.parent_id}`}
               </span>
             </div>
-            <p className="mt-space-1 text-small leading-relaxed text-text1 dark:text-text1-dark">
+            <p className="mt-space-1 text-small leading-relaxed text-text1 [overflow-wrap:anywhere] dark:text-text1-dark">
               {agent.responsibility}
             </p>
             {agent.depends_on.length > 0 && (
@@ -183,11 +225,58 @@ export default function ProposedAgentList({
             {(agent.covers ?? []).length > 0 && (
               <p className="mt-space-1 text-label text-text2 dark:text-text2-dark">Covers {agent.covers?.join(", ")}</p>
             )}
-            <p className="mt-space-1 text-label text-text2 dark:text-text2-dark">
-              {formatTokens(agent.estimated_tokens ?? 0)} ·{" "}
-              {formatDuration(agent.estimated_duration_seconds ?? 0)} ·{" "}
-              {formatCost(agent.estimated_cost_usd ?? 0)}
-            </p>
+            <div className="mt-space-1 flex flex-wrap items-center justify-between gap-space-2">
+              <p className="text-label text-text2 dark:text-text2-dark">
+                {formatTokens(agent.estimated_tokens ?? 0)} ·{" "}
+                {formatDuration(agent.estimated_duration_seconds ?? 0)} ·{" "}
+                {formatCost(agent.estimated_cost_usd ?? 0)}
+              </p>
+              {planId && providerStatus && onBlueprintUpdated && (
+                <div
+                  className="flex items-center gap-[6px]"
+                  onClick={(event) => event.stopPropagation()}
+                  onKeyDown={(event) => event.stopPropagation()}
+                >
+                  <label
+                    htmlFor={`agent-model-${agent.node_id}`}
+                    className="text-label text-text2 dark:text-text2-dark"
+                  >
+                    Model
+                  </label>
+                  <select
+                    id={`agent-model-${agent.node_id}`}
+                    aria-label={`Model for ${agent.node_id}`}
+                    data-testid={`agent-model-select-${agent.node_id}`}
+                    disabled={updatingAgentId === agent.node_id}
+                    value={currentEncoded}
+                    onChange={(event) => void handleModelChange(agent.node_id, event.target.value)}
+                    className="max-w-[240px] rounded-sm border border-black/10 bg-bg px-[8px] py-[2px] font-mono text-[11.5px] text-text1 focus-visible:border-accent-edge focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 disabled:opacity-60 dark:border-white/15 dark:bg-bg-dark dark:text-text1-dark"
+                  >
+                    <option value="">
+                      Default ({providerStatus.active_model})
+                    </option>
+                    {providerStatus.providers
+                      .filter((p) => p.suggested_models.length > 0)
+                      .map((p) => (
+                        <optgroup
+                          key={p.id}
+                          label={p.configured ? p.label : `${p.label} (key needed)`}
+                        >
+                          {p.suggested_models.map((opt) => (
+                            <option key={`${p.id}::${opt.id}`} value={`${p.id}::${opt.id}`}>
+                              {opt.label} ({opt.id})
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    {currentEncoded &&
+                      !providerStatus.providers.some((p) =>
+                        p.suggested_models.some((opt) => `${p.id}::${opt.id}` === currentEncoded)
+                      ) && <option value={currentEncoded}>{agent.llm_model}</option>}
+                  </select>
+                </div>
+              )}
+            </div>
             {expanded && (
               <div
                 id={panelId}

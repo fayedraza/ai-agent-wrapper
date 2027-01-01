@@ -116,7 +116,7 @@ const SOURCE_LABELS: Record<ContextGraphNode["source"], string> = {
   mcp: "MCP server, named by the plan",
   local_docs: "Local docs",
   codebase_file: "Codebase file",
-  claude_context: "Claude context",
+  claude_context: "AI context",
 };
 
 /** Plain-text source label for one node, e.g. "Codebase file: `path/to/file.py`"

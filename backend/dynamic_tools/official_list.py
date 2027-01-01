@@ -212,6 +212,27 @@ def lookup(word: str) -> ListedServer | None:
     return next((server for server in servers() if folded in server.words), None)
 
 
+def match_configured(name: str, url: str | None = None) -> ListedServer | None:
+    """Match a developer's configured MCP server (by name or remote URL host)
+    to a reviewed official server in `official_servers.json`, or None."""
+    direct = lookup(name)
+    if direct is not None:
+        return direct
+    for part in re.split(r"[^a-zA-Z0-9]+", (name or "").strip()):
+        if not part or part.lower() in ("mcp", "server", "remote", "official", "api"):
+            continue
+        found = lookup(part)
+        if found is not None:
+            return found
+    if url:
+        host = _host(url)
+        if host:
+            for server in servers():
+                if _on(host, [server.domain, *server.hosts]):
+                    return server
+    return None
+
+
 def summary_of(server: ListedServer, capability: str | None = None) -> ServerSummary:
     """A listed server as the plan stores it: like an official registry
     server (origin "registry", run only from its remote), plus how you sign

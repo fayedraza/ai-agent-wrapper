@@ -106,6 +106,9 @@ export interface AgentSpec {
   story?: string;
   acceptance_criteria?: string[];
   covers?: string[];
+  /** Optional per-agent AI provider/model overrides set before running. */
+  llm_provider?: string | null;
+  llm_model?: string | null;
 }
 
 export interface DagBlueprint {
@@ -169,5 +172,27 @@ export async function decomposeTask(intent: string, signal?: AbortSignal, spec?:
     throw new Error(await readErrorMessage(response, `Decomposing the task failed (${response.status}).`));
   }
 
+  return (await response.json()) as PlannedBlueprint;
+}
+
+export interface AgentModelOverride {
+  llm_provider: string | null;
+  llm_model: string | null;
+}
+
+/** Update per-agent AI provider/model overrides on a stored plan and return
+ * the blueprint with refreshed per-agent and aggregate cost estimates. */
+export async function updatePlanModels(
+  planId: string,
+  agents: Record<string, AgentModelOverride>
+): Promise<PlannedBlueprint> {
+  const response = await apiFetch(`${API_BASE_URL}/api/plans/${encodeURIComponent(planId)}/models`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ agents }),
+  });
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response, `Updating agent model failed (${response.status}).`));
+  }
   return (await response.json()) as PlannedBlueprint;
 }

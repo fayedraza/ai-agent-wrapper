@@ -43,7 +43,7 @@ from typing import Any
 import anthropic
 import anyio.to_thread
 import redis
-from fastapi import Depends, FastAPI, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -59,7 +59,8 @@ from brain.meta_planner.decompose import (
     MetaPlannerValidationError,
     decompose_task,
 )
-from brain.meta_planner.models import TaskSpec
+from brain.meta_planner.estimate import estimate_plan
+from brain.meta_planner.models import Node, TaskSpec
 from brain.meta_planner.preflight import (
     REGISTRY_OFF_NOTE,
     REGISTRY_PARTIAL_NOTE,
@@ -157,6 +158,7 @@ from engine.plan_store import (
     save_found_tools,
     save_plan,
     save_sign_in_needed,
+    update_plan,
 )
 from engine.recovery import recover_interrupted_runs
 from engine.resume import agents_to_run, plan_resume, preview_resume
@@ -182,9 +184,20 @@ from engine.stop import (
 from engine.store import STORE_UNAVAILABLE_MESSAGE, redis_call
 from engine.stream import RunSubscription, stream_run
 from gateway.errors import ErrorEnvelope
+from llm import key_store
+from llm.errors import LLMError
+from llm.key_store import KeyStoreError
+from llm.registry import (
+    create_async_client_factory,
+    create_sync_client,
+    providers_status,
+    resolve_active_model,
+    test_provider_connection,
+)
+from llm.types import ProviderId, ProvidersStatus, ProviderTestResult
 from projects import app_settings, git_ops
 from projects import store as project_store
-from projects.app_settings import AppSettings, AppSettingsError
+from projects.app_settings import SUPPORTED_PROVIDERS, AppSettings, AppSettingsError
 from projects.browse import (
     FolderListing,
     ProjectPathError,
@@ -263,7 +276,7 @@ async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Claude Wrapper Gateway", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="AI Agent Wrapper Gateway", version="0.1.0", lifespan=lifespan)
 
 # Local dev only (AD notes: no staging/production distinction in v1) -- the
 # frontend dev server runs on a different origin (Next.js default :3000)
@@ -381,27 +394,27 @@ def get_claude_dir() -> Path:
     return current_project_root() / ".claude"
 
 
-def get_anthropic_client() -> anthropic.Anthropic:
-    """FastAPI dependency for the Anthropic client (env-based auth). Overridden in tests
-    so no test ever calls the live API."""
-    return anthropic.Anthropic()
+def get_anthropic_client() -> Any:
+    """FastAPI dependency for the active LLM provider's sync client (env-based
+    auth + App Settings provider). Kept under this name so existing test
+    overrides keep working."""
+    return create_sync_client()
 
 
 def get_agent_client() -> AgentClientFactory:
     """FastAPI dependency for the clients agents use in the background: one
     async client per call, so a stop can close its connection. Overridden in
     tests."""
-    return anthropic.AsyncAnthropic
+    return create_async_client_factory()
 
 
 REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 
 
 def get_model(claude_dir: Path = Depends(get_claude_dir)) -> ResolvedModel:
-    """FastAPI dependency: the Claude model the user already has configured
-    (env, project settings, then ~/.claude/settings.json) and where it came
-    from, resolved fresh per request."""
-    return resolve_model_with_source(claude_dir)
+    """FastAPI dependency: the active AI provider and model (App Settings,
+    env, or for Anthropic `.claude/` settings), resolved fresh per request."""
+    return resolve_active_model(claude_dir)
 
 
 @lru_cache(maxsize=1)
@@ -578,6 +591,15 @@ async def handle_anthropic_error(request: Request, exc: anthropic.AnthropicError
     )
 
 
+@app.exception_handler(LLMError)
+async def handle_llm_error(request: Request, exc: LLMError) -> JSONResponse:
+    """Covers non-Anthropic provider errors (Gemini, OpenAI, OpenRouter, Ollama, ...)."""
+    return JSONResponse(
+        status_code=502,
+        content=ErrorEnvelope(error_code="settings.llm_error", message=str(exc)).model_dump(),
+    )
+
+
 @app.exception_handler(OSError)
 async def handle_os_error(request: Request, exc: OSError) -> JSONResponse:
     # Filesystem failures during apply_action (permission denied, disk full, a
@@ -675,6 +697,14 @@ async def handle_app_settings_error(request: Request, exc: AppSettingsError) -> 
     return JSONResponse(
         status_code=500,
         content=ErrorEnvelope(error_code="app_settings.save_failed", message=str(exc)).model_dump(),
+    )
+
+
+@app.exception_handler(KeyStoreError)
+async def handle_key_store_error(request: Request, exc: KeyStoreError) -> JSONResponse:
+    return JSONResponse(
+        status_code=500,
+        content=ErrorEnvelope(error_code="llm.key_save_failed", message=str(exc)).model_dump(),
     )
 
 
@@ -813,7 +843,7 @@ def health() -> dict[str, str]:
 def propose_settings(
     payload: ProposeRequest,
     claude_dir: Path = Depends(get_claude_dir),
-    client: anthropic.Anthropic = Depends(get_anthropic_client),
+    client: Any = Depends(get_anthropic_client),
     model: ResolvedModel = Depends(get_model),
 ) -> SettingsRouterOutput:
     """FR-1: classify a natural-language request into proposed changes.
@@ -824,11 +854,13 @@ def propose_settings(
     """
     try:
         return classify_request(payload.request, claude_dir, client, model=model.model)
-    except anthropic.AnthropicError as exc:
+    except (anthropic.AnthropicError, LLMError) as exc:
         message = model_rejection_message(exc, model)
         if message is None:
             raise
-        raise anthropic.AnthropicError(message) from exc
+        if isinstance(exc, anthropic.AnthropicError):
+            raise anthropic.AnthropicError(message) from exc
+        raise LLMError(message) from exc
 
 
 def _servers_for_planning(project_root: Path) -> list[ConfiguredServer]:
@@ -1012,6 +1044,72 @@ def _plan_project(redis_client: redis.Redis, plan_id: str) -> Path:
     if stored is not None:
         return stored_project(stored, "plan")
     return current_project_root()
+
+
+class ConnectServerRequest(BaseModel):
+    plan_id: str
+    service: str
+
+
+@app.post("/api/preflight/connect-server", response_model=PreflightChecklist)
+def preflight_connect_server(
+    payload: ConnectServerRequest,
+    model: ResolvedModel = Depends(get_model),
+    redis_client: redis.Redis = Depends(get_redis),
+) -> PreflightChecklist:
+    """Attach a reviewed official OAuth/token MCP server (e.g. Notion) to the
+    stored plan from Pre-Flight so the developer can tick which agents use it
+    and sign in via browser OAuth during the run."""
+    from dynamic_tools import official_list
+
+    plan = load_plan(redis_client, payload.plan_id)
+    project_root = _plan_project(redis_client, payload.plan_id)
+    matched = official_list.lookup(payload.service)
+    if matched is None:
+        raise HTTPException(status_code=400, detail=f"No official MCP server entry found for {payload.service!r}.")
+
+    summary = official_list.summary_of(matched, capability=matched.service).model_copy(
+        update={
+            "recommended": True,
+            "recommendation": f"Connected in Pre-Flight using {matched.title}'s official MCP server.",
+        }
+    )
+    updated_agents = []
+    for agent in plan.agents:
+        already = any(
+            n.source == "mcp" and n.mcp_server is not None and n.mcp_server.name == summary.name
+            for n in agent.nodes
+        )
+        if already:
+            updated_agents.append(agent)
+            continue
+        existing_ids = {n.node_id for n in agent.nodes}
+        node_id = f"mcp_{matched.service}"
+        suffix = 2
+        while node_id in existing_ids:
+            node_id = f"mcp_{matched.service}_{suffix}"
+            suffix += 1
+        new_node = Node(
+            node_id=node_id,
+            topic=f"{matched.title} MCP",
+            source="mcp",
+            source_ref=summary.name,
+            required=True,
+            reason=f"Use {matched.title}'s official MCP server (sign in during the run).",
+            mcp_server=summary,
+        )
+        updated_agents.append(agent.model_copy(update={"nodes": [*agent.nodes, new_node]}))
+
+    updated = estimate_plan(plan.model_copy(update={"agents": updated_agents}), project_root, model=model.model)
+    update_plan(redis_client, payload.plan_id, updated)
+    checklist = build_checklist(
+        agents_to_run(updated, load_resume_note(redis_client, payload.plan_id)),
+        project_root / ".claude",
+        known_servers(project_root),
+        _signed_out(redis_client, payload.plan_id),
+    )
+    checklist.registry_notes = load_registry_notes(redis_client, payload.plan_id)
+    return checklist
 
 
 @app.post("/api/preflight/checklist", response_model=PreflightChecklist)
@@ -1299,7 +1397,7 @@ def create_run(
         payload.decisions,
         redis_client=redis_client,
         project_root=project_root,
-        model=resolve_model_with_source(project_root / ".claude"),
+        model=resolve_active_model(project_root / ".claude"),
         make_client=make_client,
         checkpointer=checkpointer,
         launch=launch,
@@ -1439,7 +1537,7 @@ def create_resume_plan(
     approve, estimated for the configured model. Starts nothing; no Claude
     call. Story 1.5a: planned in the run's own project, with its model."""
     project_root = run_project(redis_client, run_id)
-    model = resolve_model_with_source(project_root / ".claude")
+    model = resolve_active_model(project_root / ".claude")
     return plan_resume(redis_client, run_id, set(payload.rerun), project_root, model.model)
 
 
@@ -1777,7 +1875,7 @@ def current_configuration(claude_dir: Path = Depends(get_claude_dir)) -> Current
 
 @app.get("/api/app-settings", response_model=AppSettings)
 def read_app_settings() -> AppSettings:
-    """Story 4.3a: the app's own settings (registry search on or off)."""
+    """Story 4.3a: the app's own settings (registry search, custom servers, AI provider)."""
     return app_settings.load()
 
 
@@ -1787,6 +1885,111 @@ def write_app_settings(payload: AppSettings) -> AppSettings:
     `~/.claude-wrapper/settings.json`, atomically. Story 4.4: a setting
     left out keeps its saved value."""
     return app_settings.update(payload.model_dump(include=payload.model_fields_set))
+
+
+class SaveProviderKeyRequest(BaseModel):
+    api_key: str
+
+
+class TestProviderRequest(BaseModel):
+    provider: ProviderId
+    model: str | None = None
+    base_url: str | None = None
+    api_key: str | None = None
+
+
+class AgentModelOverride(BaseModel):
+    llm_provider: str | None = None
+    llm_model: str | None = None
+
+
+class UpdatePlanModelsRequest(BaseModel):
+    agents: dict[str, AgentModelOverride]
+
+
+@app.get("/api/llm/providers", response_model=ProvidersStatus)
+def read_llm_providers() -> ProvidersStatus:
+    """List supported AI providers, whether each provider's API key is
+    configured, and the currently active provider/model."""
+    project = current_project_or_none()
+    claude_dir = project / ".claude" if project is not None else None
+    return providers_status(claude_dir)
+
+
+@app.put("/api/llm/providers/{provider_id}/key", response_model=ProvidersStatus)
+def save_llm_provider_key(provider_id: ProviderId, payload: SaveProviderKeyRequest) -> ProvidersStatus:
+    """Save an API key for `provider_id` in `~/.claude-wrapper/provider-keys.json`
+    (0600 permissions). Takes effect immediately with no backend restart."""
+    try:
+        key_store.set_key(provider_id, payload.api_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    project = current_project_or_none()
+    claude_dir = project / ".claude" if project is not None else None
+    return providers_status(claude_dir)
+
+
+@app.delete("/api/llm/providers/{provider_id}/key", response_model=ProvidersStatus)
+def delete_llm_provider_key(provider_id: ProviderId) -> ProvidersStatus:
+    """Remove a UI-saved API key for `provider_id`."""
+    key_store.delete_key(provider_id)
+    project = current_project_or_none()
+    claude_dir = project / ".claude" if project is not None else None
+    return providers_status(claude_dir)
+
+
+@app.post("/api/llm/providers/test", response_model=ProviderTestResult)
+def test_llm_provider(payload: TestProviderRequest) -> ProviderTestResult:
+    """Run a tiny live request against the selected provider/model to confirm
+    credentials and connectivity."""
+    return test_provider_connection(
+        payload.provider,
+        model=payload.model,
+        base_url=payload.base_url,
+        api_key=payload.api_key,
+    )
+
+
+@app.put("/api/plans/{plan_id}/models", response_model=PlannedBlueprint)
+def update_plan_models(
+    plan_id: str,
+    payload: UpdatePlanModelsRequest,
+    claude_dir: Path = Depends(get_claude_dir),
+    model: ResolvedModel = Depends(get_model),
+    redis_client: redis.Redis = Depends(get_redis),
+) -> PlannedBlueprint:
+    """Set per-agent AI provider/model overrides on a stored plan, recompute
+    per-agent and aggregate cost/token estimates, and save the updated plan."""
+    plan = load_plan(redis_client, plan_id)
+    plan_project = load_plan_project(redis_client, plan_id)
+    project_root = stored_project(plan_project, "plan") if plan_project is not None else claude_dir.parent.resolve()
+
+    known_ids = {a.node_id for a in plan.agents}
+    for agent_id, override in payload.agents.items():
+        if agent_id not in known_ids:
+            raise HTTPException(status_code=400, detail=f"Unknown agent {agent_id!r} in plan.")
+        if override.llm_provider is not None:
+            pid = override.llm_provider.strip().lower()
+            if pid and pid not in SUPPORTED_PROVIDERS:
+                valid = ", ".join(sorted(SUPPORTED_PROVIDERS))
+                raise HTTPException(status_code=400, detail=f"Unknown LLM provider {override.llm_provider!r}; expected: {valid}.")
+
+    updated_agents = []
+    for agent in plan.agents:
+        if agent.node_id in payload.agents:
+            ov = payload.agents[agent.node_id]
+            clean_provider = (ov.llm_provider or "").strip().lower() or None
+            clean_model = (ov.llm_model or "").strip() or None
+            updated_agents.append(
+                agent.model_copy(update={"llm_provider": clean_provider, "llm_model": clean_model})
+            )
+        else:
+            updated_agents.append(agent)
+
+    updated = plan.model_copy(update={"agents": updated_agents})
+    estimated = estimate_plan(updated, project_root, model=model.model)
+    update_plan(redis_client, plan_id, estimated)
+    return PlannedBlueprint(**estimated.model_dump(), plan_id=plan_id)
 
 
 @app.post("/api/settings/apply")

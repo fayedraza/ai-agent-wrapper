@@ -106,6 +106,7 @@ OUTPUT_TOKENS_PER_SECOND = 125.0
 
 # Dollars per million tokens, (input, output).
 _PRICES: dict[str, tuple[float, float]] = {
+    # Anthropic Claude
     "claude-opus-5-5": (4.0, 20.0),
     "claude-opus-5": (5.0, 25.0),
     "claude-opus-4-8": (5.0, 25.0),
@@ -118,20 +119,57 @@ _PRICES: dict[str, tuple[float, float]] = {
     "claude-sonnet-4-5": (3.0, 15.0),
     "claude-haiku-5-5": (0.10, 0.50),
     "claude-haiku-4-5": (1.0, 5.0),
+    # Google Gemini
+    "gemini-3.8-flash": (0.50, 3.0),
+    "gemini-2.5-pro": (1.25, 10.0),
+    "gemini-2.5-flash": (0.30, 2.50),
+    "gemini-2.5-flash-lite": (0.10, 0.40),
+    "gemini-3-pro-preview": (2.0, 12.0),
+    "gemini-3-pro": (2.0, 12.0),
+    "gemini-3-flash-preview": (0.50, 3.0),
+    "gemini-3-flash": (0.50, 3.0),
+    "gemini-2.0-flash": (0.10, 0.40),
+    # OpenAI
+    "gpt-5.2": (2.50, 10.0),
+    "gpt-5": (1.25, 10.0),
+    "gpt-5-mini": (0.25, 2.0),
+    "gpt-4.1": (2.0, 8.0),
+    "gpt-4.1-mini": (0.40, 1.60),
+    "o3": (2.0, 8.0),
+    "o4-mini": (1.10, 4.40),
+    # DeepSeek
+    "deepseek-r1": (0.55, 2.19),
+    "deepseek-chat": (0.27, 1.10),
 }
 _FALLBACK_PRICES = _PRICES["claude-opus-5-5"]
 
 # A dated or versioned id ("claude-haiku-4-5-20251001", "...@20251001",
-# Bedrock's "...-v1:0") and a provider prefix ("us.anthropic.", "anthropic/").
+# Bedrock's "...-v1:0") and a provider prefix ("us.anthropic.", "anthropic/",
+# "google/", "openai/", "models/").
 _DATE_OR_VERSION = re.compile(r"(?:[-@]\d{8}.*|-v\d+(?::\d+)?)$")
 _PROVIDER_PREFIX = re.compile(r"^.*(?:anthropic[./]|/)")
 
 
 def prices_for(model: str) -> tuple[float, float]:
-    """`(input, output)` dollars per million tokens for `model`. An unknown
-    model is priced as Opus 5.5."""
-    name = _DATE_OR_VERSION.sub("", _PROVIDER_PREFIX.sub("", model.strip().lower()))
-    return _PRICES.get(name, _FALLBACK_PRICES)
+    """`(input, output)` dollars per million tokens for `model`. Local Ollama
+    tags (`name:tag`) are priced at $0. An unknown hosted model falls back to
+    Opus 5.5."""
+    raw = model.strip().lower()
+    stripped = _PROVIDER_PREFIX.sub("", raw)
+    # Ollama tags like "qwen3:32b" or "deepseek-r1:32b" (not Bedrock ":0" suffix)
+    if ":" in stripped and not re.search(r"-v\d+:\d+$", stripped):
+        return (0.0, 0.0)
+    name = _DATE_OR_VERSION.sub("", stripped)
+    if name in _PRICES:
+        return _PRICES[name]
+    if name.startswith("gemini-"):
+        if "flash-lite" in name:
+            return (0.10, 0.40)
+        if "flash" in name:
+            return (0.50, 3.0)
+        if "pro" in name:
+            return (2.0, 12.0)
+    return _FALLBACK_PRICES
 
 
 def _tokens(chars: float) -> int:
@@ -353,7 +391,7 @@ def estimate_plan(
     in `blueprint`); a dependent counts each at its real length. A kept
     agent with no result counts its output allowance instead."""
     kept = kept_results or {}
-    prices = prices_for(model)
+    default_prices = prices_for(model)
     files = _Files(project_root)
     by_id = {a.node_id: a for a in blueprint.agents}
     before = {a.node_id: a for a in planned.agents} if planned is not None else {}
@@ -380,5 +418,8 @@ def estimate_plan(
         # Story 2.4: the spec and story, from the whole plan: an agent also
         # gets the criteria of kept agents.
         brief_chars = len(agent_brief(planned or blueprint, agent) or "")
-        estimated[node_id] = _estimate_agent(agent, blueprint.intent, dependency_chars, files, prices, output, brief_chars)
+        agent_prices = prices_for(agent.llm_model) if agent.llm_model else default_prices
+        estimated[node_id] = _estimate_agent(
+            agent, blueprint.intent, dependency_chars, files, agent_prices, output, brief_chars
+        )
     return with_aggregates(blueprint.model_copy(update={"agents": [estimated[a.node_id] for a in blueprint.agents]}))

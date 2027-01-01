@@ -235,6 +235,19 @@ class AgentSpec(BaseModel):
     covers: list[str] = Field(
         default_factory=list, description="Ids of the spec's capabilities this agent's work delivers, e.g. 'CAP-1'."
     )
+    # Optional per-agent AI provider/model overrides set by the developer before
+    # running (never filled by the Meta-Planner). Null means use the run default.
+    llm_provider: str | None = Field(
+        default=None, description="Optional per-agent AI provider override. Always null from the Meta-Planner."
+    )
+    llm_model: str | None = Field(
+        default=None, description="Optional per-agent AI model override. Always null from the Meta-Planner."
+    )
+    # Server-filled after Pre-Flight: file paths the developer rejected so they
+    # are never mentioned even in the agent's read-only project file tree.
+    excluded_paths: list[str] = Field(
+        default_factory=list, description="Server-filled after Pre-Flight. Always empty from the Meta-Planner."
+    )
 
 
 class DagBlueprint(BaseModel):

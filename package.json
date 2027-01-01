@@ -1,8 +1,8 @@
 {
-  "name": "claude-wrapper-tests",
+  "name": "ai-agent-wrapper-tests",
   "private": true,
   "type": "module",
-  "description": "Playwright E2E/API test suite for claude-wrapper. Kept separate from frontend/package.json so test tooling never ships in the app bundle.",
+  "description": "Playwright E2E/API test suite for ai-agent-wrapper. Kept separate from frontend/package.json so test tooling never ships in the app bundle.",
   "engines": {
     "node": ">=20.9.0"
   },

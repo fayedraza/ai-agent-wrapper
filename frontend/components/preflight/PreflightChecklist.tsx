@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { isAbortError } from "@/lib/api-fetch";
 import type { PlannedBlueprint } from "@/lib/meta-planner-api";
 import {
+  connectPreflightServer,
   getCustomSpec,
   getPreflightChecklist,
   listFoundTools,
@@ -366,7 +367,7 @@ function CustomServerDetails({
           {item.falls_short}
         </p>
       )}
-      <p>Built by this app from a tool spec Claude wrote: no code written by Claude runs.</p>
+      <p>Built by this app from a tool spec the AI wrote: no code written by the AI runs.</p>
       {item.host && (
         <p className="font-semibold text-status-trouble dark:text-status-trouble-dark">
           Sends the agent&apos;s tool requests, which may include project details, to {item.host} only.
@@ -431,7 +432,7 @@ function CustomServerDetails({
 }
 
 const CREDENTIALS_NOTE =
-  "This server uses credentials from your configuration; they're never sent to Claude or shown.";
+  "This server uses credentials from your configuration; they're never sent to the AI or shown.";
 const GRANT_NAME_ONLY_NOTE = "Matches a saved permission's name, but it comes from this project's .mcp.json.";
 
 function itemNote(item: PreflightItem): string {
@@ -502,21 +503,49 @@ function ServerTools({ item }: { item: PreflightItem }) {
 
 /** Story 4.1a: configured servers the plan doesn't use, each with its
  * status in words. */
-function OtherServers({ servers }: { servers: OtherServer[] }) {
+function OtherServers({
+  servers,
+  connectingService,
+  onConnect,
+}: {
+  servers: OtherServer[];
+  connectingService: string | null;
+  onConnect: (service: string) => void;
+}) {
   return (
     <section aria-labelledby="preflight-other-servers" className="border-t border-black/5 py-space-4 dark:border-white/10">
       <h3 id="preflight-other-servers" className="text-small font-bold text-text1 dark:text-text1-dark">
         Your other MCP servers
       </h3>
       <p className="mt-[2px] text-label text-text2 dark:text-text2-dark">Configured, but not used by this plan.</p>
-      <ul className="mt-space-2 flex flex-col gap-[3px]">
+      <ul className="mt-space-2 flex flex-col gap-space-2">
         {servers.map((server, index) => (
-          <li key={`${server.name}\u0000${index}`} className="flex flex-wrap items-baseline gap-space-2 text-label">
-            <span className="font-mono text-[12px] font-semibold text-text1 dark:text-text1-dark">{server.name}</span>
-            <span className="text-text2 dark:text-text2-dark">({server.scope} scope)</span>
-            <span className="text-text2 dark:text-text2-dark">
-              {server.reason ?? (server.status === "available" ? "Available" : server.status)}
-            </span>
+          <li key={`${server.name}\u0000${index}`} className="flex flex-col gap-[3px] text-label">
+            <div className="flex flex-wrap items-center gap-space-2">
+              <span className="font-mono text-[12px] font-semibold text-text1 dark:text-text1-dark">{server.name}</span>
+              <span className="text-text2 dark:text-text2-dark">({server.scope} scope)</span>
+              <span className="text-text2 dark:text-text2-dark">
+                {server.can_sign_in
+                  ? `Needs sign-in (${server.reason ?? server.status})`
+                  : (server.reason ?? (server.status === "available" ? "Available" : server.status))}
+              </span>
+              {server.can_sign_in && server.official_service && (
+                <button
+                  type="button"
+                  data-testid={`connect-server-${server.official_service}`}
+                  disabled={connectingService !== null}
+                  onClick={() => onConnect(server.official_service!)}
+                  className="rounded-sm border border-accent-edge bg-accent/10 px-space-2 py-[2px] text-[12px] font-semibold text-text1 hover:bg-accent/20 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2 dark:text-text1-dark"
+                >
+                  {connectingService === server.official_service
+                    ? `Adding ${server.official_title ?? server.name}…`
+                    : `Connect ${server.official_title ?? server.name} & add to checklist`}
+                </button>
+              )}
+            </div>
+            {server.can_sign_in && server.sign_in_hint && (
+              <p className="text-text2 dark:text-text2-dark">{server.sign_in_hint}</p>
+            )}
           </li>
         ))}
       </ul>
@@ -561,6 +590,7 @@ export default function PreflightChecklist({
   const [chosen, setChosen] = useState<Record<string, Set<string>>>({});
   // Story 4.4: custom servers' specs, shown by "View spec", by item.
   const [specs, setSpecs] = useState<Record<string, SpecView>>({});
+  const [connectingService, setConnectingService] = useState<string | null>(null);
   const listingControllers = useRef(new Map<string, AbortController>());
   // Closing stops every listing still running.
   useEffect(() => {
@@ -698,6 +728,33 @@ export default function PreflightChecklist({
   const allItems = groups.flatMap((group) => group.items);
   const approvedCount = allItems.filter((item) => approved.has(itemKey(item))).length;
   const agentsById = new Map(blueprint.agents.map((agent) => [agent.node_id, agent]));
+
+  async function handleConnectServer(service: string) {
+    if (connectingService !== null || submitting) return;
+    setConnectingService(service);
+    setSubmitError(null);
+    const previousKeys = new Set(allItems.map((item) => itemKey(item)));
+    try {
+      const updated = await connectPreflightServer(blueprint.plan_id, service);
+      setChecklistState({ phase: "loaded", checklist: updated });
+      setApproved((prev) => {
+        const next = new Set(prev);
+        for (const group of updated.agents) {
+          for (const item of group.items) {
+            const key = itemKey(item);
+            if (!previousKeys.has(key) && item.pre_approved) {
+              next.add(key);
+            }
+          }
+        }
+        return next;
+      });
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : `Could not connect ${service}.`);
+    } finally {
+      setConnectingService(null);
+    }
+  }
 
   function toggleFound(item: PreflightItem, checked: boolean) {
     const key = itemKey(item);
@@ -952,11 +1009,11 @@ export default function PreflightChecklist({
       >
         <div className="border-b border-black/5 px-space-5 py-space-5 dark:border-white/10">
           <div className="flex items-start justify-between gap-space-3">
-            <div>
+            <div className="min-w-0 flex-1">
               <h2 id={DIALOG_HEADING_ID} className="text-heading-sm font-bold text-text1 dark:text-text1-dark">
                 Review access before this run starts
               </h2>
-              <p className="mt-space-1 text-small leading-relaxed text-text2 dark:text-text2-dark">
+              <p className="mt-space-1 text-small leading-relaxed text-text2 [overflow-wrap:anywhere] dark:text-text2-dark">
                 These agents are requesting access to run{" "}
                 <strong className="font-semibold text-text1 dark:text-text1-dark">{blueprint.intent}</strong>.
                 Approve or reject each item individually. Only checked items are granted, for this run only.
@@ -1021,7 +1078,7 @@ export default function PreflightChecklist({
                 <div className="mb-space-3 flex items-center justify-between gap-space-3">
                   <div className="flex min-w-0 flex-wrap items-baseline gap-space-2">
                     <span className="text-body font-bold text-text1 dark:text-text1-dark">{group.agent_id}</span>
-                    <span className="text-label text-text2 dark:text-text2-dark">
+                    <span className="text-label text-text2 [overflow-wrap:anywhere] dark:text-text2-dark">
                       {agent?.parent_id === null ? "Orchestrator" : agent?.responsibility}
                     </span>
                   </div>
@@ -1047,7 +1104,13 @@ export default function PreflightChecklist({
 
           {customServers.length > 0 && <CustomServers servers={customServers} />}
 
-          {otherServers.length > 0 && <OtherServers servers={otherServers} />}
+          {otherServers.length > 0 && (
+            <OtherServers
+              servers={otherServers}
+              connectingService={connectingService}
+              onConnect={(service) => void handleConnectServer(service)}
+            />
+          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-space-3 border-t border-black/5 bg-bg px-space-5 py-space-4 dark:border-white/10 dark:bg-bg-dark">

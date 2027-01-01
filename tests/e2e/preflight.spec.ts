@@ -265,7 +265,7 @@ test.describe('Pre-Flight checklist', () => {
     const row = dialog.locator('label', { hasText: 'github' });
     await expect(row.getByText('existing: your server (local scope)')).toBeVisible();
     await expect(
-      row.getByText("This server uses credentials from your configuration; they're never sent to Claude or shown."),
+      row.getByText("This server uses credentials from your configuration; they're never sent to the AI or shown."),
     ).toBeVisible();
     await expect(row.getByText("The agent can call this server's tools while it runs.")).toBeVisible();
     await expect(row.getByText("Agents can't call tools yet.")).toHaveCount(0);

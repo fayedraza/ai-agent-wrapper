@@ -15,7 +15,17 @@ function formatBytes(bytes: number): string {
  * the files and anything that looks like a secret before writing. The app
  * never commits them here; pushing is its own step (Story 6.2).
  */
-export default function SavePanel({ runId, startOpen = false }: { runId: string; startOpen?: boolean }) {
+export default function SavePanel({
+  runId,
+  startOpen = false,
+  onSaved,
+  onPush,
+}: {
+  runId: string;
+  startOpen?: boolean;
+  onSaved?: () => void;
+  onPush?: () => void;
+}) {
   const [open, setOpen] = useState(startOpen);
   const sectionRef = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -56,6 +66,7 @@ export default function SavePanel({ runId, startOpen = false }: { runId: string;
     setError(null);
     try {
       setSavedTo(await saveRun(runId, hideSecrets));
+      onSaved?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Saving failed.");
     }
@@ -85,15 +96,22 @@ export default function SavePanel({ runId, startOpen = false }: { runId: string;
         className="order-last w-full rounded-md border border-black/10 bg-surface px-space-5 py-space-4 text-small text-text1 dark:border-white/10 dark:bg-surface-dark dark:text-text1-dark"
       >
         {savedTo !== null ? (
-          <p
-            ref={savedRef}
-            tabIndex={-1}
-            role="status"
-            className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2"
-          >
-            Saved to <span className="break-all font-mono">{savedTo}</span>. Look the files over, then commit them to
-            share the run.
-          </p>
+          <div>
+            <p
+              ref={savedRef}
+              tabIndex={-1}
+              role="status"
+              className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-edge focus-visible:outline-offset-2"
+            >
+              Saved to <span className="break-all font-mono">{savedTo}</span>. Look the files over, then commit them to
+              share the run.
+            </p>
+            {onPush && (
+              <button type="button" onClick={onPush} className={`mt-space-3 ${PRIMARY_BUTTON}`}>
+                Next: push to GitHub
+              </button>
+            )}
+          </div>
         ) : (
           <>
             {preview === null && !error && <p>Preparing the files…</p>}

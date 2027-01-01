@@ -478,11 +478,47 @@ def _counted_from_disk(root: Path, file: AppliedFile) -> AppliedFile:
     return file.model_copy(update={"added": len(text.splitlines()), "removed": 0})
 
 
+# Standard top-level directories that are commonly added cleanly to an
+# existing repo without being a suspicious parallel package layout.
+_EXPECTED_NEW_TOP_DIRS = frozenset({"tests", "test", "docs", ".github"})
+_IGNORED_EXISTING_DIRS = frozenset(
+    {".git", ".claude", "node_modules", "__pycache__", ".venv", "venv", OUTPUT_DIR_NAME}
+)
+
+
+def _new_top_level_dirs(root: Path, views: list[ProposedFileView]) -> list[str]:
+    """Brand-new top-level directories proposed inside an existing project
+    (one that already has top-level directories of its own)."""
+    try:
+        existing_dirs = {
+            _key(entry.name)
+            for entry in root.iterdir()
+            if entry.is_dir() and _key(entry.name) not in _IGNORED_EXISTING_DIRS
+        }
+    except OSError:
+        return []
+    if not existing_dirs:
+        return []
+    found: dict[str, str] = {}
+    for view in views:
+        if not view.can_apply or view.state != "new" or view.replaced_by is not None:
+            continue
+        if "/" not in view.path:
+            continue
+        top = view.path.split("/", 1)[0]
+        key = _key(top)
+        if key not in existing_dirs and key not in _EXPECTED_NEW_TOP_DIRS:
+            found.setdefault(key, top)
+    return sorted(found.values(), key=str.casefold)
+
+
 def _review(run: RunView, root: Path, applied: list[AppliedFile]) -> FilesReview:
+    views = [item.view for item in _items(run, root, applied)]
     return FilesReview(
         project_root=str(root),
-        files=[item.view for item in _items(run, root, applied)],
+        files=views,
         applied=[_applied_view(root, file) for file in applied],
+        new_top_level_dirs=_new_top_level_dirs(root, views),
     )
 
 

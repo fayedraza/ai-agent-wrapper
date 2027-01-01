@@ -246,7 +246,11 @@ def _free_branch(root: Path, wanted: str) -> str:
 
 def _suggested_message(run: RunView) -> str:
     task = " ".join(SecretScanner().text(run.intent).split())
-    short = task if len(task) <= 300 else f"{task[:299].rstrip()}…"
+    if len(task) <= 2000:
+        short = task
+    else:
+        cut = task[:1999].rsplit(" ", 1)[0].rstrip()
+        short = f"{cut or task[:1999].rstrip()}…"
     return f"Add files from a Claude Wrapper run\n\nTask: {short}"
 
 
@@ -273,9 +277,20 @@ def preview_push(client: redis.Redis, run_id: str, project_root: Path) -> PushPr
     preview.remotes = _remotes(root)
     if login is not None:
         asked = [r for r in preview.remotes if r.github][:MAX_REMOTES_ASKED]
+
+        def _remote_meta(remote: PushRemote) -> tuple[bool | None, str | None, tuple[int, str, str] | None]:
+            slug = remote.github or ""
+            private, default = github_cli.repo_info(slug)
+            pr = None
+            if preview.branch and preview.branch != default:
+                pr = github_cli.open_pull_request(slug, preview.branch)
+            return private, default, pr
+
         with ThreadPoolExecutor(max_workers=MAX_REMOTES_ASKED) as pool:
-            for remote, info in zip(asked, pool.map(lambda r: github_cli.repo_info(r.github or ""), asked), strict=True):
-                remote.private, remote.default_branch = info
+            for remote, (private, default, pr) in zip(asked, pool.map(_remote_meta, asked), strict=True):
+                remote.private, remote.default_branch = private, default
+                if pr is not None:
+                    remote.open_pr_number, remote.open_pr_url, remote.open_pr_title = pr
     preview.made_branch = _made_branch(preview.last, preview.branch)
     preview.files = _files(mirror, run_id, root, preview.has_commits)
     preview.suggested_repo = re.sub(r"[^A-Za-z0-9._-]+", "-", root.name).strip("-.") or "project"
@@ -512,10 +527,16 @@ def _prepare(mirror: Mirror, run_id: str, root: Path, request: PushRequest) -> t
     made = _made_branch(last, _branch(root))
     if last is not None and not last.done and last.commit is None and last.remote and last.remote == request.remote:
         record.steps = [step for step in last.steps if step in ("create", "connect")]
+    same_branch = bool(request.same_branch and has_commits and made is None)
+    if request.same_branch and request.new_repo is not None:
+        raise PushRefusedError("Choose an existing remote to push to the current branch.")
     if made is not None and last is not None:
         branch = made
         record.branch, record.base = made, last.base
         record.steps.append("branch")
+    elif same_branch:
+        branch = None
+        record.branch = _branch(root)
     else:
         branch = _check_branch_name(root, request.branch or "") if has_commits else None
     if request.new_repo is not None:
@@ -542,7 +563,7 @@ def _prepare(mirror: Mirror, run_id: str, root: Path, request: PushRequest) -> t
     remote = next((r for r in _remotes(root) if r.name == request.remote), None)
     if remote is None:
         raise PushRefusedError("That remote isn't in this project any more.")
-    if request.pull_request and (remote.github is None or branch is None):
+    if request.pull_request and (remote.github is None or (branch is None and not same_branch)):
         raise PushRefusedError("A pull request needs a new branch and a remote on GitHub.")
     if remote.github is not None and request.account is not None:
         login, _, _ = github_cli.accounts()
@@ -563,19 +584,46 @@ def _prepare(mirror: Mirror, run_id: str, root: Path, request: PushRequest) -> t
         raise PushRefusedError(f"{remote.name} already has a branch named {branch}. Choose another name.")
     if branch is not None:
         _check_nesting(branch, heads)
-    if request.pull_request and not heads:
-        raise PushRefusedError("That repo is empty, so there is nothing to open a pull request against yet. Untick it to push anyway.")
-    if request.pull_request:
-        # The repo's main branch, or else the branch the new one came from.
-        _, default = github_cli.repo_info(remote.github or "")
-        base = default if default in heads else record.base or _branch(root)
-        if base not in heads:
-            raise PushRefusedError(f"{base} isn't on {remote.name}, so a pull request has nothing to go into. Untick it to push anyway.")
-        record.pull_request_into = base
+    if same_branch:
+        current_branch = _branch(root) or ""
+        default_branch = github_cli.repo_info(remote.github)[1] if remote.github else None
+        if default_branch and current_branch == default_branch:
+            raise PushRefusedError(
+                f"Can't push directly to the default branch {default_branch}. Push to a new branch instead."
+            )
+        if not default_branch and current_branch in ("main", "master") and current_branch in heads:
+            raise PushRefusedError(
+                f"Can't push directly to {current_branch}. Push to a new branch instead."
+            )
+        existing_pr = github_cli.open_pull_request(remote.github, current_branch) if remote.github else None
+        if existing_pr is not None:
+            record.pull_request_url = existing_pr[1]
+            wants_pr = False
+        elif request.pull_request:
+            if not heads:
+                raise PushRefusedError("That repo is empty, so there is nothing to open a pull request against yet. Untick it to push anyway.")
+            base = default_branch if default_branch in heads else None
+            if base is None:
+                raise PushRefusedError(f"No base branch was found on {remote.name} to open a pull request into. Untick it to push anyway.")
+            record.pull_request_into = base
+            wants_pr = True
+        else:
+            wants_pr = False
+    else:
+        if request.pull_request and not heads:
+            raise PushRefusedError("That repo is empty, so there is nothing to open a pull request against yet. Untick it to push anyway.")
+        if request.pull_request:
+            # The repo's main branch, or else the branch the new one came from.
+            _, default = github_cli.repo_info(remote.github or "")
+            base = default if default in heads else record.base or _branch(root)
+            if base not in heads:
+                raise PushRefusedError(f"{base} isn't on {remote.name}, so a pull request has nothing to go into. Untick it to push anyway.")
+            record.pull_request_into = base
+        wants_pr = request.pull_request
     record.remote, record.remote_url = remote.name, remote.url
     record.push_base = has_commits and not heads and "create" in record.steps
     record.repo_url = f"https://github.com/{remote.github}" if remote.github else None
-    record.wants_pull_request = request.pull_request
+    record.wants_pull_request = wants_pr
     return record, chosen, branch
 
 

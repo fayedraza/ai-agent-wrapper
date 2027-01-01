@@ -454,7 +454,12 @@ def save_run(client: redis.Redis, run_id: str, project_root: Path, *, hide_secre
             _write_files(runs.parent, {"index.md": _render_index(_entries(project_root))})
         except OSError as exc:
             raise SaveFailedError(f"The run could not be saved: {exc.strerror or exc}.") from exc
-    return _shown_path(folder)
+    shown = _shown_path(folder)
+    try:
+        Mirror(client).write_run(run_id, saved_in=shown)
+    except Exception:  # noqa: BLE001 -- files are already saved on disk
+        pass
+    return shown
 
 
 def _create_folder(target: Path, run: SavedRun) -> None:

@@ -19,9 +19,13 @@ import uuid
 from collections.abc import Iterator
 from pathlib import Path
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ValidationError, field_validator
 
 logger = logging.getLogger(__name__)
+
+SUPPORTED_PROVIDERS = frozenset(
+    {"gemini", "anthropic", "openai", "openrouter", "ollama", "openai_compatible"}
+)
 
 
 class AppSettingsError(Exception):
@@ -31,10 +35,33 @@ class AppSettingsError(Exception):
 class AppSettings(BaseModel):
     # Search the official MCP Registry when no server of your own fits.
     registry_search: bool = True
-    # Story 4.4: build a custom MCP server (FastMCP, from a tool spec Claude
+    # Story 4.4: build a custom MCP server (FastMCP, from a tool spec the AI
     # writes) when a service has no official one, or one of yours falls
     # short.
     build_custom_servers: bool = True
+    # Active AI provider & model overrides. None means auto-detect / default.
+    llm_provider: str | None = None
+    llm_model: str | None = None
+    llm_base_url: str | None = None
+
+    @field_validator("llm_provider", "llm_model", "llm_base_url", mode="before")
+    @classmethod
+    def _empty_to_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+    @field_validator("llm_provider")
+    @classmethod
+    def _valid_provider(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        lower = value.lower()
+        if lower not in SUPPORTED_PROVIDERS:
+            valid = ", ".join(sorted(SUPPORTED_PROVIDERS))
+            raise ValueError(f"Unknown LLM provider {value!r}; expected one of: {valid}")
+        return lower
 
 
 def settings_path() -> Path:

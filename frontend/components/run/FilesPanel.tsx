@@ -51,12 +51,14 @@ interface FileRowProps {
   ticked: boolean;
   /** While files are being written, nothing can be changed. */
   locked: boolean;
+  /** True when this file creates a brand-new top-level folder in an existing repo. */
+  newTopLevelDir?: boolean;
   onTick: (on: boolean) => void;
   /** Earlier versions of this file, which it replaces. */
   children?: ReactNode;
 }
 
-function FileRow({ file, ticked, locked, onTick, children }: FileRowProps) {
+function FileRow({ file, ticked, locked, newTopLevelDir = false, onTick, children }: FileRowProps) {
   // Long files are drawn only once they are opened.
   const [shown, setShown] = useState(false);
   const name = `${file.path} from ${file.agent_id}`;
@@ -74,6 +76,11 @@ function FileRow({ file, ticked, locked, onTick, children }: FileRowProps) {
         <span className="min-w-0">
           <span className="break-all font-mono">{file.path || "(no path)"}</span>{" "}
           <LineCounts added={file.added} removed={file.removed} />
+          {newTopLevelDir && (
+            <span className="ml-space-2 inline-block rounded-full border border-status-waiting-input/50 bg-status-waiting-input/15 px-[7px] py-[1px] text-[11px] font-semibold text-[#8A5A0F] dark:text-status-waiting-input-dark">
+              New top-level folder
+            </span>
+          )}
           <span className="block text-label text-text2 dark:text-text2-dark">
             {STATE_LABELS[file.state]} · from {file.agent_id}
           </span>
@@ -207,6 +214,8 @@ export default function FilesPanel({
   }, [confirming]);
 
   const files = review?.files ?? [];
+  const newTopLevelDirs = review?.new_top_level_dirs ?? [];
+  const newTopDirSet = new Set(newTopLevelDirs.map((dir) => dir.toLowerCase()));
   const chosen = files.filter((file) => file.can_apply && ticked.has(keyOf(file)));
   const replaced = chosen.filter((file) => file.state === "changed").length;
 
@@ -214,6 +223,11 @@ export default function FilesPanel({
   const rows = files.filter((file) => file.replaced_by === null);
   const already = rows.filter((file) => file.state === "same");
   const toDecide = rows.filter((file) => file.state !== "same");
+
+  function isInNewTopDir(file: ProposedFile): boolean {
+    if (!file.can_apply || file.state !== "new" || !file.path.includes("/")) return false;
+    return newTopDirSet.has(file.path.split("/", 1)[0].toLowerCase());
+  }
 
   function row(file: ProposedFile) {
     const earlier = file.replaces.length > 0 ? files.filter((f) => f.path === file.path && f.replaced_by !== null) : [];
@@ -223,6 +237,7 @@ export default function FilesPanel({
         file={file}
         ticked={ticked.has(keyOf(file))}
         locked={writing}
+        newTopLevelDir={isInNewTopDir(file)}
         onTick={(on) => tick(file, on)}
       >
         {earlier.length > 0 && (
@@ -360,8 +375,24 @@ export default function FilesPanel({
               ones you tick are written.
             </p>
             <p className="mt-space-1 text-text2 dark:text-text2-dark">
-              Claude Wrapper doesn&apos;t run or test this code, and files from different agents may not fit together.
+              AI Agent Wrapper doesn&apos;t run or test this code, and files from different agents may not fit together.
             </p>
+            {newTopLevelDirs.length > 0 && (
+              <div
+                role="alert"
+                data-testid="new-top-level-dirs-warning"
+                className="mt-space-3 rounded-sm border border-status-waiting-input/50 bg-status-waiting-input/10 px-space-3 py-space-2 text-small text-text1 dark:border-status-waiting-input-dark/50 dark:text-text1-dark"
+              >
+                <p className="font-semibold">
+                  New top-level {newTopLevelDirs.length === 1 ? "folder" : "folders"} proposed:{" "}
+                  <span className="font-mono">{newTopLevelDirs.map((d) => `${d}/`).join(", ")}</span>
+                </p>
+                <p className="mt-[2px] text-label text-text2 dark:text-text2-dark">
+                  {newTopLevelDirs.length === 1 ? "This folder doesn't" : "These folders don't"} exist in your project
+                  yet. Check that agents wired code into your existing package instead of creating a parallel layout.
+                </p>
+              </div>
+            )}
             {chosen.length > 0 && (
               <p data-testid="files-ticked" className="mt-space-3 font-semibold">
                 {count(chosen.length)} ticked: {chosen.length - replaced} new, {replaced} updated{" "}

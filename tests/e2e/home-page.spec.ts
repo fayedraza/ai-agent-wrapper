@@ -11,7 +11,7 @@ test.describe('App shell', () => {
     await page.goto('/');
 
     // Then it renders the real app shell
-    await expect(page).toHaveTitle('Claude Wrapper');
+    await expect(page).toHaveTitle('AI Agent Wrapper');
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
 
     // And opening Settings shows the request drawer (FR-1 entry point)

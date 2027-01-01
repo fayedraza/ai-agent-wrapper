@@ -769,3 +769,41 @@ def test_the_endpoints(fake_redis, project, gh) -> None:
     failed = api.post(f"/api/runs/{R}/push", json={**body, "new_repo": "taken"})
     assert (failed.status_code, failed.json()["error_code"]) == (502, "push.failed")
     assert api.post(f"/api/runs/{R}/push", json=body).json()["last"]["done"] is True
+
+
+def test_push_to_same_branch_updates_existing_pr(fake_redis, project, gh, on_github, monkeypatch) -> None:
+    # Start on an existing feature/PR branch that is already on origin.
+    git(project, "switch", "-q", "-c", "run/feature-fix")
+    git(project, "push", "-q", "--set-upstream", "origin", "run/feature-fix")
+
+    monkeypatch.setattr(
+        module.github_cli,
+        "open_pull_request",
+        lambda slug, branch: (17, f"https://github.com/{slug}/pull/17", "Add portfolio project")
+        if branch == "run/feature-fix"
+        else None,
+    )
+
+    preview = preview_push(fake_redis, R, project)
+    assert preview.remotes[0].open_pr_number == 17
+    assert preview.remotes[0].open_pr_url == "https://github.com/dana/shop/pull/17"
+    assert preview.remotes[0].open_pr_title == "Add portfolio project"
+
+    req = to_origin(fake_redis, project, branch=None, same_branch=True, pull_request=False)
+    done = push_run(fake_redis, R, project, req).last
+    assert done.done is True
+    assert done.branch == "run/feature-fix"
+    assert done.steps == ["commit", "push"]
+    assert done.pull_request_url == "https://github.com/dana/shop/pull/17"
+    # Stayed on the same branch and pushed the new commit to origin.
+    assert git(project, "symbolic-ref", "--short", "HEAD") == "run/feature-fix"
+    assert git(on_github, "rev-parse", "refs/heads/run/feature-fix") == done.commit
+    assert not [c for c in calls(gh) if c.startswith("pr create")]
+
+
+def test_push_to_same_branch_refuses_default_branch(fake_redis, project, gh, on_github) -> None:
+    # Currently on main (the repo's default branch): must refuse same_branch=True.
+    req = to_origin(fake_redis, project, branch=None, same_branch=True, pull_request=False)
+    with pytest.raises(PushRefusedError, match="default branch main"):
+        push_run(fake_redis, R, project, req)
+

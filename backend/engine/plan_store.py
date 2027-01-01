@@ -81,6 +81,14 @@ def load_plan(client: redis.Redis, plan_id: str) -> DagBlueprint:
     return DagBlueprint.model_validate_json(raw)
 
 
+def update_plan(client: redis.Redis, plan_id: str, blueprint: DagBlueprint) -> None:
+    """Replace a stored plan in place (e.g. after per-agent model overrides)."""
+    with redis_call():
+        if not client.exists(_plan_key(plan_id)):
+            raise PlanNotFoundError(f"Plan {plan_id!r} was not found or has expired. Plan the task again.")
+        client.set(_plan_key(plan_id), blueprint.model_dump_json(), ex=PLAN_TTL_SECONDS)
+
+
 def load_resume_note(client: redis.Redis, plan_id: str) -> ResumeNote | None:
     with redis_call():
         raw = client.get(_resume_key(plan_id))

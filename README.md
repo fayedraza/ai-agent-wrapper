@@ -1,8 +1,8 @@
-# Claude Wrapper
+# AI Agent Wrapper
 
-**Describe a task, and a team of Claude agents plans it, works on it and hands you the files, while you approve every step.**
+**Describe a task, and a team of AI agents plans it, works on it and hands you the files, while you approve every step.**
 
-Claude Wrapper is a web app that runs on your own computer. It splits a task between several agents, shows you what each one will read and roughly cost before it starts, lets you watch and steer them, and writes nothing into your project until you say so.
+AI Agent Wrapper is a local web app that works with **Google Gemini, Anthropic Claude, OpenAI, OpenRouter, Ollama, and any OpenAI-compatible API**. It splits a task between several agents, shows you what each one will read and roughly cost before it starts, lets you watch and steer them, and writes nothing into your project until you say so.
 
 ![The run canvas: finished, working and planned agents, with arrows showing who uses whose results](docs/images/readme/canvas.png)
 
@@ -121,17 +121,17 @@ You need:
 - [Node.js](https://nodejs.org) 20.9 or newer
 - Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/)
 - [Docker](https://www.docker.com), for the local Redis that stores runs
-- An [Anthropic API key](https://console.anthropic.com)
+- An API key for at least one AI provider (e.g. [Google Gemini](https://aistudio.google.com/apikey), [Anthropic Claude](https://console.anthropic.com), [OpenAI](https://platform.openai.com/api-keys), or [OpenRouter](https://openrouter.ai/keys)) — or a local [Ollama](https://ollama.com) server (no API key needed)
 - Optional: [GitHub's `gh`](https://cli.github.com), signed in, to create repos and pull requests from the app
 
 ```bash
-git clone https://github.com/fayedraza/claude-wrapper.git
-cd claude-wrapper
-cp backend/.env.example backend/.env    # then put your key in backend/.env
+git clone https://github.com/fayedraza/ai-agent-wrapper.git
+cd ai-agent-wrapper
+cp backend/.env.example backend/.env    # then add your GEMINI_API_KEY / ANTHROPIC_API_KEY / etc.
 scripts/dev.sh
 ```
 
-Open [http://localhost:3000](http://localhost:3000), choose a project folder, and describe a task. For a first run, pick something small and add "check with me before choosing the design" to see how questions work.
+Open [http://localhost:3000](http://localhost:3000), choose a project folder, open **Settings** to pick your AI provider and model (e.g. Google Gemini `gemini-2.5-pro`), and describe a task. For a first run, pick something small and add "check with me before choosing the design" to see how questions work.
 
 ```bash
 scripts/dev.sh --status   # what is running
@@ -155,6 +155,7 @@ Logs are in `.dev/logs/`.
 |---|---|
 | `frontend/` | The web app: Next.js 16, React, TypeScript, Tailwind CSS |
 | `backend/gateway/` | The API: FastAPI |
+| `backend/llm/` | Pluggable AI providers: Google Gemini, Anthropic Claude, OpenAI, OpenRouter, Ollama, OpenAI-compatible |
 | `backend/brain/` | Planning, estimates, permissions and settings |
 | `backend/engine/` | Running agents: LangGraph, live updates, saved runs, files, pushing |
 | `backend/dynamic_tools/` | MCP servers: finding, building, signing in |
