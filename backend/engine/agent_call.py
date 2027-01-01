@@ -163,8 +163,8 @@ paths. NEVER invent a parallel top-level directory or duplicate package \
 alongside an existing one. Use the exact API wrappers, schemas and field \
 names from the approved files; if a file from the Project file tree is \
 missing from your Approved files and guessing its interface or schema would \
-risk broken code, stop with `@@trouble:` naming the exact path you need \
-instead of guessing.
+risk broken code, stop with a trouble line (described below) naming the exact \
+path you need instead of guessing.
 
 If the user message lists your context nodes, report your progress through \
 them: each time you start working from one, write a line of its own, \

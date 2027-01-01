@@ -631,7 +631,7 @@ export default function PushPanel({ runId, startOpen = false }: { runId: string;
                     on_branch: shown.branch,
                     head: shown.head,
                     branch: newBranch ? branch : null,
-                    same_branch: useSameBranch,
+                    ...(useSameBranch ? { same_branch: true } : {}),
                     message: values.message,
                     files: chosen.map(({ path, hash }) => ({ path, hash, push_anyway: values.anyway.has(path) })),
                     pull_request: values.pullRequest && canOpenPullRequest,
