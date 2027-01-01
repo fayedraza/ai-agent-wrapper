@@ -147,6 +147,84 @@ const CHANGES = {
   changes: FILES.map((f) => ({ path: f.path, operation: f.removed ? 'modified' : 'created', now: 'unchanged', contributors: [f.agent_id, ...f.replaces], added: f.added, removed: f.removed })),
 };
 
+const PROVIDERS = {
+  active_provider: 'gemini',
+  active_model: 'gemini-2.5-pro',
+  active_base_url: null,
+  model_source: 'settings',
+  providers: [
+    {
+      id: 'gemini', label: 'Google Gemini', env_var: 'GEMINI_API_KEY', alt_env_vars: ['GOOGLE_API_KEY'],
+      configured: true, key_source: 'env', key_hint: 'AIza...9x2Q', requires_api_key: true,
+      default_model: 'gemini-2.5-pro', default_base_url: null, supports_base_url: false,
+      suggested_models: [{ id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' }, { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' }],
+    },
+    {
+      id: 'anthropic', label: 'Anthropic Claude', env_var: 'ANTHROPIC_API_KEY', alt_env_vars: [],
+      configured: true, key_source: 'env', key_hint: 'sk-a...4f1K', requires_api_key: true,
+      default_model: 'claude-sonnet-4-5', default_base_url: null, supports_base_url: false,
+      suggested_models: [{ id: 'claude-sonnet-4-5', label: 'Claude Sonnet 4.5' }],
+    },
+  ],
+};
+
+const PROJECT_FILES = {
+  project_root: PROJECT,
+  files: ['data/recipes.json', 'src/pages/recipes.tsx', 'src/components/SearchBar.tsx', 'src/lib/search.ts', 'tests/search.test.ts', 'README.md'],
+  omitted: 0,
+};
+
+const CHAT_SEARCHBAR_DIFF = [
+  '--- a/src/components/SearchBar.tsx',
+  '+++ b/src/components/SearchBar.tsx',
+  '@@ -18,6 +18,16 @@ export default function SearchBar({ query, onChange, count }: Props) {',
+  '   const quickActive = query.maxMinutes === 30;',
+  '   return (',
+  '     <div className="flex flex-wrap items-center gap-2">',
+  '+      <button',
+  '+        type="button"',
+  '+        aria-pressed={quickActive}',
+  '+        onClick={() => onChange({ ...query, maxMinutes: quickActive ? null : 30 })}',
+  '+        className={quickActive ? "chip chip-active" : "chip"}',
+  '+      >',
+  '+        Under 30 min',
+  '+      </button>',
+  '       <span className="text-sm text-muted">{count} recipes</span>',
+  '     </div>',
+].join('\n');
+
+const CHAT_TEST_DIFF = [
+  '--- a/tests/search.test.ts',
+  '+++ b/tests/search.test.ts',
+  '@@ -42,3 +42,10 @@ describe("searchRecipes", () => {',
+  '   it("returns all recipes when query is empty", () => {',
+  '     expect(searchRecipes(recipes, { ingredients: [], maxMinutes: null })).toHaveLength(recipes.length);',
+  '   });',
+  '+  it("filters recipes under 30 minutes when quick chip is active", () => {',
+  '+    const found = searchRecipes(recipes, { ingredients: [], maxMinutes: 30 });',
+  '+    expect(found.every((r) => r.minutes <= 30)).toBe(true);',
+  '+  });',
+  ' });',
+].join('\n');
+
+const CHAT_PROPOSED_FILES = [
+  file('src/components/SearchBar.tsx', 'chat', 8, 0, { state: 'changed', diff: CHAT_SEARCHBAR_DIFF, disk_hash: 'sb1' }),
+  file('tests/search.test.ts', 'chat', 4, 0, { state: 'changed', diff: CHAT_TEST_DIFF, disk_hash: 'ts1' }),
+];
+
+const CHAT_TURNS = [
+  {
+    prompt: 'How does the recipe page currently filter cooking time, and where should a quick "Under 30 min" chip live?',
+    display: 'Right now `src/pages/recipes.tsx` passes `query.maxMinutes` into `searchRecipes`, controlled only by a numeric input in `src/components/SearchBar.tsx`.\n\nThe cleanest place for an **Under 30 min** toggle chip is right beside the recipe count in `src/components/SearchBar.tsx`, toggling `maxMinutes` between `30` and `null`.',
+    files: [],
+  },
+  {
+    prompt: 'Great — add that "Under 30 min" toggle chip to SearchBar.tsx and a unit test for it.',
+    display: 'Added the **Under 30 min** toggle chip to `src/components/SearchBar.tsx` (with `aria-pressed` state) and added a unit test in `tests/search.test.ts` covering the 30-minute cap.',
+    files: CHAT_PROPOSED_FILES,
+  },
+];
+
 const browser = await chromium.launch();
 mkdirSync(OUT, { recursive: true });
 
@@ -157,6 +235,8 @@ async function open(url, { now = 0, run = null, height = 900 } = {}) {
   await page.clock.setFixedTime(START + now * 1000);
   const answers = {
     '/api/projects/current': { project: { path: PROJECT, name: 'recipe-box', branch: 'main', repo_root: PROJECT }, locked: false, problem: null, suggestion: null },
+    '/api/projects/files': PROJECT_FILES,
+    '/api/llm/providers': PROVIDERS,
     '/api/meta-planner/decompose': plan,
     '/api/preflight/checklist': checklist,
     '/api/runs/demo': run,
@@ -169,11 +249,29 @@ async function open(url, { now = 0, run = null, height = 900 } = {}) {
     // Nothing ever reaches the real backend.
     return answer ? route.fulfill({ json: answer }) : route.fulfill({ status: 404, json: { error_code: 'demo', message: 'Not in the demo.' } });
   });
-  // The live updates stay open, as they do during a run.
-  await page.addInitScript((shown) => {
+  // The live updates and chat streams stay mocked so nothing hits the real backend.
+  await page.addInitScript(({ shown, chatTurns }) => {
     const real = window.fetch.bind(window);
     window.fetch = async (input, init) => {
-      if (!String(input).endsWith('/events')) return real(input, init);
+      const url = String(input);
+      if (url.endsWith('/api/chat/stream')) {
+        const body = init?.body ? JSON.parse(String(init.body)) : { messages: [] };
+        const userCount = (body.messages || []).filter((m) => m.role === 'user').length;
+        const turn = chatTurns[Math.min(Math.max(userCount - 1, 0), chatTurns.length - 1)];
+        const events = [
+          { type: 'meta', provider: 'gemini', model: 'gemini-2.5-pro', custom_files: body.custom_files || [] },
+          { type: 'delta', text: turn.display },
+          { type: 'done', full_text: turn.display, display_text: turn.display, files: turn.files, new_top_level_dirs: [], input_tokens: 1840, output_tokens: 320 },
+        ];
+        const sse = events.map((ev) => `data: ${JSON.stringify(ev)}\n\n`).join('');
+        return new Response(new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(sse));
+            controller.close();
+          },
+        }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+      }
+      if (!url.endsWith('/events')) return real(input, init);
       return new Response(new ReadableStream({
         start(controller) {
           controller.enqueue(new TextEncoder().encode(`event: run\ndata: ${JSON.stringify(shown)}\n\n`));
@@ -181,7 +279,7 @@ async function open(url, { now = 0, run = null, height = 900 } = {}) {
         },
       }), { status: 200 });
     };
-  }, run);
+  }, { shown: run, chatTurns: CHAT_TURNS });
   await page.goto(BASE_URL + url);
   // The Next.js development badge isn't part of the app.
   await page.addStyleTag({ content: 'nextjs-portal { display: none }' });
@@ -195,16 +293,40 @@ async function shoot(name, target) {
 }
 
 async function planned() {
-  const page = await open('/', { height: 1000 });
+  const page = await open('/', { height: 1180 });
   await page.getByLabel('Describe the task you want to get done').fill(INTENT);
   await page.getByRole('button', { name: 'Decompose task' }).click();
   await page.getByText('Aggregate estimate:').waitFor();
   await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(OUT, 'plan.png') });
+  console.log('plan');
   await page.getByRole('button', { name: 'Review access', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Approve & Run' }).waitFor();
   await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(OUT, 'approve.png') });
+  console.log('approve');
+}
+
+async function chat() {
+  const page = await open('/', { height: 910 });
+  await page.getByRole('button', { name: 'Regular chat', exact: true }).click();
+  const input = page.getByLabel('Message your AI model');
+  const send = page.getByRole('button', { name: 'Send', exact: true });
+
+  await input.fill(CHAT_TURNS[0].prompt);
+  await send.click();
+  await page.getByTestId('chat-message-assistant').first().waitFor();
+
+  await input.fill(CHAT_TURNS[1].prompt);
+  await send.click();
+  await page.getByTestId('chat-message-assistant').nth(1).waitFor();
+
+  const filesPanel = page.getByTestId('chat-files-panel');
+  await filesPanel.getByText('src/components/SearchBar.tsx', { exact: true }).waitFor();
+  await filesPanel.getByText('Show diff', { exact: true }).first().click();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(OUT, 'chat.png') });
+  console.log('chat');
 }
 
 async function canvas() {
@@ -242,7 +364,7 @@ async function results() {
   await shoot('replay', replay);
 }
 
-const failed = (await Promise.allSettled([planned(), canvas(), question(), results()])).filter((r) => r.status === 'rejected');
+const failed = (await Promise.allSettled([planned(), chat(), canvas(), question(), results()])).filter((r) => r.status === 'rejected');
 await browser.close();
 for (const { reason } of failed) console.error(reason);
 process.exit(failed.length ? 1 : 0);
