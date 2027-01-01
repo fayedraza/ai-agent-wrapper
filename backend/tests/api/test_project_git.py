@@ -688,6 +688,10 @@ def test_git_not_installed_is_a_clear_message(client: TestClient, repo: Path, mo
 
 
 def test_stash_and_commit_tracked_changes_unlock_branch_switch(client: TestClient, repo: Path) -> None:
+    # HOME is a temp folder in tests, so configure a local identity for git stash/commit.
+    git(repo, "config", "user.name", "Test User")
+    git(repo, "config", "user.email", "test@example.com")
+
     (repo / "README.md").write_text("stashed edit\n")
     (repo / "untracked.txt").write_text("keep me\n")
     assert client.get("/api/projects/branches").json()["dirty"] is True
